@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:exam/features/catalog/data/catalog_repository.dart';
+
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -13,6 +17,9 @@ import 'package:shared_preferences_platform_interface/in_memory_shared_preferenc
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
+  final snapshot = CatalogRepository.decode(
+    File('assets/catalog.json').readAsStringSync(),
+  );
   setUp(() {
     SharedPreferencesAsyncPlatform.instance =
         InMemorySharedPreferencesAsync.empty();
@@ -23,7 +30,9 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(320, 568));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final init = Completer<void>();
-    await tester.pumpWidget(NovaApp(initialize: () => init.future));
+    await tester.pumpWidget(
+      NovaApp(snapshot: snapshot, initialize: () => init.future),
+    );
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.text('NOVA'), findsNothing);
@@ -46,7 +55,11 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(390, 844));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      NovaApp(initialize: () async {}, locale: const Locale('ru')),
+      NovaApp(
+        snapshot: snapshot,
+        initialize: () async {},
+        locale: const Locale('ru'),
+      ),
     );
     await tester.pumpAndSettle();
     Future<void> tap(Finder finder) async {
@@ -66,7 +79,7 @@ void main() {
     await tap(find.text('В корзину'));
     await tap(find.byTooltip('+'));
     expect(find.text('2'), findsWidgets);
-    expect(find.textContaining('179'), findsNWidgets(2));
+    expect(find.textContaining('349'), findsNWidgets(2));
     await tap(tabs.at(4));
     await tap(find.byType(Switch));
     expect(
@@ -77,6 +90,45 @@ void main() {
     expect(find.text('watch'), findsOneWidget);
     await tap(tabs.first);
     expect(find.text('NOVA'), findsOneWidget);
+  });
+
+  testWidgets('Back arrow, Android back, language and category selection', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      NovaApp(
+        snapshot: snapshot,
+        initialize: () async {},
+        locale: const Locale('ru'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder f) async {
+      await tester.tap(f);
+      await tester.pumpAndSettle();
+    }
+
+    final tabs = find.byType(NavigationDestination);
+    await tap(tabs.at(1));
+    await tap(find.text('Смартфоны'));
+    expect(find.text('Смартфоны · 16'), findsOneWidget);
+    await tap(tabs.at(3));
+    await tap(find.byType(BackButton));
+    expect(find.text('Смартфоны · 16'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Товары · 194'), findsOneWidget);
+    await tap(tabs.at(3));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Товары · 194'), findsOneWidget);
+    await tap(find.text('RU'));
+    await tap(find.text('English'));
+    expect(find.text('Products · 194'), findsOneWidget);
+    await tap(find.text('EN'));
+    await tap(find.text('Қазақша'));
+    expect(find.text('Тауарлар · 194'), findsOneWidget);
+    expect(await SharedPreferencesAsync().getString('language'), 'kk');
   });
 
   for (final entry in {
@@ -91,6 +143,7 @@ void main() {
       var attempts = 0;
       await tester.pumpWidget(
         NovaApp(
+          snapshot: snapshot,
           initialize: () async {
             if (++attempts == 1) throw Exception('internal failure');
           },

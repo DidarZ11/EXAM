@@ -1,9 +1,40 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:material_ui/material_ui.dart';
 
-class ThemeCubit extends Cubit<ThemeMode> {
-  ThemeCubit() : super(ThemeMode.system);
-  void setDark(bool dark) => emit(dark ? ThemeMode.dark : ThemeMode.light);
+typedef Settings = ({ThemeMode theme, Locale? locale});
+
+class SettingsCubit extends Cubit<Settings> {
+  SettingsCubit(this.prefs, Locale? locale)
+    : super((theme: ThemeMode.system, locale: locale));
+  final SharedPreferencesAsync prefs;
+  Future<void> restore() async {
+    final saved = await prefs.getAll(allowList: {'language', 'dark'});
+    if (isClosed) return;
+    final lang = saved['language'];
+    final dark = saved['dark'];
+    emit((
+      locale: lang is String && ['ru', 'kk', 'en'].contains(lang)
+          ? Locale(lang)
+          : state.locale,
+      theme: dark is bool
+          ? (dark ? ThemeMode.dark : ThemeMode.light)
+          : state.theme,
+    ));
+  }
+
+  Future<void> setDark(bool dark) async {
+    emit((
+      theme: dark ? ThemeMode.dark : ThemeMode.light,
+      locale: state.locale,
+    ));
+    await prefs.setBool('dark', dark);
+  }
+
+  Future<void> language(String code) async {
+    emit((theme: state.theme, locale: Locale(code)));
+    await prefs.setString('language', code);
+  }
 }
 
 abstract final class NovaTheme {

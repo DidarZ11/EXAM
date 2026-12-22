@@ -35,5 +35,6 @@ dev_dependencies:
 flutter:
   assets:
     - assets/products/
+    - assets/catalog.json
   generate: true
   uses-material-design: true

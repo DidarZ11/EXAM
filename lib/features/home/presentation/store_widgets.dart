@@ -6,11 +6,13 @@ import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/presentation/preview_product.dart';
 import '../../catalog/presentation/preview_cubit.dart';
 
-typedef PickProduct = void Function(PreviewProduct);
+import '../../catalog/presentation/catalog_cubit.dart';
+
+typedef PickProduct = void Function(Product);
 
 class ProductGrid extends StatelessWidget {
   const ProductGrid(this.products, this.open, {super.key});
-  final List<PreviewProduct> products;
+  final List<Product> products;
   final PickProduct open;
 
   @override
@@ -18,14 +20,11 @@ class ProductGrid extends StatelessWidget {
     final l = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
     final cart = context.select((PreviewCubit c) => c.state.cart);
-    return LayoutBuilder(
+    return SliverLayoutBuilder(
       builder: (context, box) {
-        final columns = (box.maxWidth / 168).round().clamp(2, 5);
-        final width = (box.maxWidth - 12 * (columns - 1)) / columns;
-        return GridView.builder(
-          padding: EdgeInsets.zero,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
+        final columns = (box.crossAxisExtent / 168).round().clamp(2, 5);
+        final width = (box.crossAxisExtent - 12 * (columns - 1)) / columns;
+        return SliverGrid.builder(
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             crossAxisSpacing: 12,
@@ -62,7 +61,7 @@ class ProductGrid extends StatelessWidget {
                           bottom: 6,
                           right: 6,
                           child: IconButton.filled(
-                            tooltip: inCart ? l.openCart : l.add,
+                            tooltip: inCart ? l.details : l.add,
                             style: IconButton.styleFrom(
                               backgroundColor: inCart
                                   ? NovaTheme.lime
@@ -115,7 +114,7 @@ class ProductGrid extends StatelessWidget {
 
 class LikeButton extends StatelessWidget {
   const LikeButton(this.p, {super.key});
-  final PreviewProduct p;
+  final Product p;
   @override
   Widget build(BuildContext context) {
     final liked = context.select((PreviewCubit c) => c.state.likes.contains(p));
@@ -140,7 +139,9 @@ class Spotlight extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const p = PreviewProduct.max;
+    final p = context.read<CatalogCubit>().repository.snapshot.firstWhere(
+      (p) => p.id == 101,
+    );
     final l = AppLocalizations.of(context);
     return Material(
       color: NovaTheme.lime,
@@ -234,54 +235,9 @@ class Spotlight extends StatelessWidget {
   }
 }
 
-class CategoryStrip extends StatelessWidget {
-  const CategoryStrip(this.choose, {this.selected, super.key});
-  final Category? selected;
-  final ValueChanged<Category?> choose;
-  @override
-  Widget build(BuildContext context) {
-    final l = AppLocalizations.of(context);
-    final colors = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (final category in [null, ...Category.values])
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: ChoiceChip(
-                showCheckmark: false,
-                side: BorderSide.none,
-                shape: const StadiumBorder(),
-                backgroundColor: colors.surfaceContainerLow,
-                selectedColor: colors.onSurface,
-                labelStyle: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: category == selected
-                      ? colors.surface
-                      : colors.onSurface,
-                ),
-                avatar: Icon(
-                  category?.icon ?? Icons.grid_view_rounded,
-                  size: 17,
-                  color: category == selected
-                      ? colors.surface
-                      : colors.onSurface,
-                ),
-                label: Text(category?.title(l) ?? l.all),
-                selected: category == selected,
-                onSelected: (_) => choose(category),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 class CartRow extends StatelessWidget {
   const CartRow(this.product, this.quantity, {super.key});
-  final PreviewProduct product;
+  final Product product;
   final int quantity;
   @override
   Widget build(BuildContext context) {

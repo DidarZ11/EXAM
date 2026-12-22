@@ -1,3 +1,6 @@
+import '../../catalog/presentation/catalog_cubit.dart';
+import 'catalog_controls.dart';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -23,6 +26,22 @@ class _Store extends StatefulWidget {
 
 class _StoreState extends State<_Store> {
   int tab = 0;
+  final history = <int>[];
+  SortOrder order = SortOrder.popular;
+  void back() {
+    focus.unfocus();
+    setState(() {
+      if (tab == 1 && (category != null || query.text.isNotEmpty)) {
+        category = null;
+        query.clear();
+
+        results.jumpTo(0);
+      } else {
+        tab = history.isEmpty ? 0 : history.removeLast();
+      }
+    });
+  }
+
   Category? category;
   final query = TextEditingController();
   final focus = FocusNode();
@@ -38,17 +57,31 @@ class _StoreState extends State<_Store> {
 
   void select(int index) {
     focus.unfocus();
-    setState(() => tab = index);
+    if (tab == index) return;
+    setState(() {
+      if (index == 0) {
+        history.clear();
+      } else {
+        history.remove(tab);
+        history.add(tab);
+      }
+      tab = index;
+    });
   }
 
   void catalog([Category? filter]) {
     query.clear();
+
     category = filter;
     if (results.hasClients) results.jumpTo(0);
-    select(1);
+    if (tab == 1) {
+      setState(() {});
+    } else {
+      select(1);
+    }
   }
 
-  void open(PreviewProduct product) {
+  void open(Product product) {
     final cubit = context.read<PreviewCubit>();
     final l = AppLocalizations.of(context);
     showModalBottomSheet<void>(
@@ -67,10 +100,17 @@ class _StoreState extends State<_Store> {
                 alignment: Alignment.topRight,
                 children: [
                   Center(child: product.photo(size: 230)),
+                  const Align(
+                    alignment: Alignment.topLeft,
+                    child: CloseButton(),
+                  ),
                   LikeButton(product),
                 ],
               ),
               Text(product.category.title(l)),
+              Text(
+                '★ ${product.rating.toStringAsFixed(1)}    ·    ${l.stock}  ${product.stock}',
+              ),
               Text(
                 product.title(l),
                 style: const TextStyle(
@@ -116,24 +156,35 @@ class _StoreState extends State<_Store> {
       Icons.shopping_bag_outlined,
       Icons.person_outline,
     ];
-    final products = PreviewProduct.values
-        .where(
-          (p) =>
-              (category == null || category == p.category) &&
-              p
-                  .title(l)
-                  .toLowerCase()
-                  .contains(query.text.trim().toLowerCase()),
-        )
-        .toList();
+    final data = context.watch<CatalogCubit>().state;
+    final products = filterProducts(data.items, category, query.text, order, l);
+    final picks = filterProducts(
+      data.items,
+      null,
+      '',
+      SortOrder.popular,
+      l,
+    ).take(12).toList();
 
-    Widget page(int id, List<Widget> children) => ListView(
+    Widget page(int id, List<Widget> children) => CustomScrollView(
       key: PageStorageKey(id),
       primary: false,
       controller: id == 1 ? results : null,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
-      children: children,
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+          sliver: SliverMainAxisGroup(
+            slivers: [
+              for (final child in children)
+                if (child is ProductGrid)
+                  child
+                else
+                  SliverToBoxAdapter(child: child),
+            ],
+          ),
+        ),
+      ],
     );
 
     Widget empty(IconData icon, String title) => Padding(
@@ -190,193 +241,267 @@ class _StoreState extends State<_Store> {
       ),
     );
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: colors.surface,
-        surfaceTintColor: Colors.transparent,
-        centerTitle: false,
-        toolbarHeight: 68,
-        titleSpacing: 18,
-        title: tab == 0
-            ? Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                      color: NovaTheme.lime,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Icon(
-                      Icons.local_mall_outlined,
-                      color: NovaTheme.ink,
-                      size: 23,
-                    ),
-                  ),
-                  const SizedBox(width: 9),
-                  const Text(
-                    AppConfig.name,
-                    style: TextStyle(
-                      fontSize: 27,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -1.2,
-                    ),
-                  ),
-                ],
-              )
-            : Text(
-                labels[tab],
-                style: const TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-        actions: [
-          IconButton(
-            tooltip: dark ? l.light : l.dark,
-            onPressed: () => context.read<ThemeCubit>().setDark(!dark),
-            icon: Icon(
-              dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-            ),
-          ),
-          const SizedBox(width: 8),
-        ],
-      ),
-      body: SafeArea(
-        top: false,
-        bottom: false,
-        child: IndexedStack(
-          index: tab,
-          children: [
-            page(0, [
-              search(false),
-              const SizedBox(height: 16),
-              Spotlight(open),
-              const SizedBox(height: 12),
-              CategoryStrip(catalog),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      l.popular,
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: -.6,
+    return PopScope(
+      canPop: tab == 0,
+      onPopInvokedWithResult: (popped, result) {
+        if (!popped) back();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: tab == 0 ? null : BackButton(onPressed: back),
+          backgroundColor: colors.surface,
+          surfaceTintColor: Colors.transparent,
+          centerTitle: false,
+          toolbarHeight: 68,
+          titleSpacing: 18,
+          title: tab == 0
+              ? Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(7),
+                      decoration: BoxDecoration(
+                        color: NovaTheme.lime,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: const Icon(
+                        Icons.local_mall_outlined,
+                        color: NovaTheme.ink,
+                        size: 23,
                       ),
                     ),
-                  ),
-                  TextButton(
-                    onPressed: () => catalog(),
-                    child: Row(
-                      children: [
-                        Text(l.all),
-                        const Icon(Icons.arrow_forward, size: 16),
-                      ],
+                    const SizedBox(width: 9),
+                    const Text(
+                      AppConfig.name,
+                      style: TextStyle(
+                        fontSize: 27,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -1.2,
+                      ),
                     ),
+                  ],
+                )
+              : Text(
+                  labels[tab],
+                  style: const TextStyle(
+                    fontSize: 26,
+                    fontWeight: FontWeight.bold,
                   ),
-                ],
+                ),
+          actions: [
+            TextButton(
+              onPressed: () => pickLanguage(context),
+              child: Text(l.localeName.toUpperCase()),
+            ),
+            IconButton(
+              tooltip: dark ? l.light : l.dark,
+              onPressed: () => context.read<SettingsCubit>().setDark(!dark),
+              icon: Icon(
+                dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
               ),
-              const SizedBox(height: 4),
-              ProductGrid(PreviewProduct.values, open),
-            ]),
-            page(1, [
-              search(true),
-              const SizedBox(height: 10),
-              CategoryStrip(catalog, selected: category),
-              const SizedBox(height: 14),
-              if (products.isEmpty)
-                empty(Icons.search_off, l.noResults)
-              else
-                ProductGrid(products, open),
-            ]),
-            page(2, [
-              if (state.likes.isEmpty)
-                empty(Icons.favorite_border, l.emptyLikes)
-              else
-                ProductGrid(state.likes.toList(), open),
-            ]),
-            page(3, [
-              if (state.cart.isEmpty)
-                empty(Icons.shopping_bag_outlined, l.emptyCart)
-              else ...[
-                for (final e in state.cart.entries) CartRow(e.key, e.value),
-                const Divider(height: 36),
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
+            ),
+            const SizedBox(width: 8),
+          ],
+        ),
+        body: SafeArea(
+          top: false,
+          bottom: false,
+          child: IndexedStack(
+            index: tab,
+            children: [
+              page(0, [
+                search(false),
+                const SizedBox(height: 16),
+                Spotlight(open),
+                const SizedBox(height: 12),
+                CategoryGallery(catalog),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(l.total, style: const TextStyle(fontSize: 20)),
-                    Text(
-                      priceLabel(state.total, l),
-                      style: const TextStyle(
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
+                    Expanded(
+                      child: Text(
+                        l.popular,
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                          letterSpacing: -.6,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => catalog(),
+                      child: Row(
+                        children: [
+                          Text(l.all),
+                          const Icon(Icons.arrow_forward, size: 16),
+                        ],
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 18),
-                Text(l.preview),
-              ],
-            ]),
-            page(4, [
-              const SizedBox(height: 24),
-              const CircleAvatar(
-                radius: 40,
-                backgroundColor: NovaTheme.lime,
-                child: Icon(
-                  Icons.person_outline,
-                  color: NovaTheme.ink,
-                  size: 42,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                l.guest,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 23,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 28),
-              for (final id in [2, 3])
-                ListTile(
-                  leading: Icon(icons[id]),
-                  title: Text(labels[id]),
-                  trailing: Text(
-                    '${id == 2 ? state.likes.length : state.count}  ›',
+                const SizedBox(height: 4),
+                ProductGrid(picks, open),
+              ]),
+              page(1, [
+                search(true),
+                const SizedBox(height: 10),
+                if (query.text.isEmpty && category == null)
+                  CategoryGallery(catalog),
+                if (data.status == CatalogStatus.loading)
+                  const LinearProgressIndicator()
+                else if (data.status != CatalogStatus.ready)
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          data.status == CatalogStatus.empty
+                              ? l.nothing
+                              : l.offline,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: context.read<CatalogCubit>().refresh,
+                        child: Text(l.retry),
+                      ),
+                    ],
                   ),
-                  onTap: () => select(id),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${category?.title(l) ?? l.items} · ${products.length}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 18,
+                        ),
+                      ),
+                    ),
+                    if (category != null)
+                      IconButton(
+                        tooltip: l.seeAll,
+                        onPressed: () => catalog(),
+                        icon: const Icon(Icons.close),
+                      ),
+                    PopupMenuButton<SortOrder>(
+                      tooltip: l.sort,
+                      initialValue: order,
+                      onSelected: (value) {
+                        results.jumpTo(0);
+                        setState(() {
+                          order = value;
+                        });
+                      },
+                      itemBuilder: (_) => [
+                        for (final value in SortOrder.values)
+                          PopupMenuItem(
+                            value: value,
+                            child: Text(value.label(l)),
+                          ),
+                      ],
+                      icon: const Icon(Icons.sort_rounded),
+                    ),
+                  ],
                 ),
-              SwitchListTile(
-                secondary: const Icon(Icons.dark_mode_outlined),
-                title: Text(l.dark),
-                value: dark,
-                onChanged: context.read<ThemeCubit>().setDark,
-              ),
-              const Divider(height: 40),
-              Text(l.preview, textAlign: TextAlign.center),
-            ]),
-          ],
+                const SizedBox(height: 14),
+                if (products.isEmpty)
+                  empty(Icons.search_off, l.noResults)
+                else
+                  ProductGrid(products, open),
+              ]),
+              page(2, [
+                if (state.likes.isEmpty)
+                  empty(Icons.favorite_border, l.emptyLikes)
+                else
+                  ProductGrid(state.likes.toList(), open),
+              ]),
+              page(3, [
+                if (state.cart.isEmpty)
+                  empty(Icons.shopping_bag_outlined, l.emptyCart)
+                else ...[
+                  for (final e in state.cart.entries) CartRow(e.key, e.value),
+                  const Divider(height: 36),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    children: [
+                      Text(l.total, style: const TextStyle(fontSize: 20)),
+                      Text(
+                        priceLabel(state.total, l),
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Text(l.preview),
+                ],
+              ]),
+              page(4, [
+                const SizedBox(height: 24),
+                const CircleAvatar(
+                  radius: 40,
+                  backgroundColor: NovaTheme.lime,
+                  child: Icon(
+                    Icons.person_outline,
+                    color: NovaTheme.ink,
+                    size: 42,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  l.guest,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 23,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                for (final id in [2, 3])
+                  ListTile(
+                    leading: Icon(icons[id]),
+                    title: Text(labels[id]),
+                    trailing: Text(
+                      '${id == 2 ? state.likes.length : state.count}  ›',
+                    ),
+                    onTap: () => select(id),
+                  ),
+                ListTile(
+                  leading: const Icon(Icons.language),
+                  title: Text(l.language),
+                  subtitle: Text(languages[l.localeName]!),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => pickLanguage(context),
+                ),
+                SwitchListTile(
+                  secondary: const Icon(Icons.dark_mode_outlined),
+                  title: Text(l.dark),
+                  value: dark,
+                  onChanged: context.read<SettingsCubit>().setDark,
+                ),
+                const Divider(height: 40),
+                Text(l.preview, textAlign: TextAlign.center),
+              ]),
+            ],
+          ),
         ),
-      ),
-      bottomNavigationBar: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: colors.outlineVariant)),
-        ),
-        child: NavigationBar(
-          selectedIndex: tab,
-          onDestinationSelected: select,
-          destinations: [
-            for (int i = 0; i < 5; i++)
-              NavigationDestination(
-                icon: i == 3 && state.count > 0
-                    ? Badge.count(count: state.count, child: Icon(icons[i]))
-                    : Icon(icons[i]),
-                label: labels[i],
-              ),
-          ],
+        bottomNavigationBar: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: colors.outlineVariant)),
+          ),
+          child: NavigationBar(
+            selectedIndex: tab,
+            onDestinationSelected: select,
+            destinations: [
+              for (int i = 0; i < 5; i++)
+                NavigationDestination(
+                  icon: i == 3 && state.count > 0
+                      ? Badge.count(count: state.count, child: Icon(icons[i]))
+                      : Icon(icons[i]),
+                  label: labels[i],
+                ),
+            ],
+          ),
         ),
       ),
     );
