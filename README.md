@@ -1,17 +1,22 @@
-# exam
+﻿# NOVA
 
-A new Flutter project.
+Учебный каталог товаров на Flutter для Android. На этапе настройки доступен стартовый экран с инициализацией Firebase.
 
-## Getting Started
+## Запуск
 
-This project is a starting point for a Flutter application.
+Проверенное окружение — Flutter 3.50.4, Dart 3.14.4, Android SDK и NDK 28.2.13676358.
+Для генерации локальной конфигурации нужны Firebase CLI, FlutterFire CLI и доступ к проекту.
 
-A few resources to get you started if this is your first Flutter project:
+В PowerShell для сборки только под Android без создания символьных ссылок Windows выполните в корне проекта
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```powershell
+$env:FLUTTER_WINDOWS = 'false'
+flutter pub get
+firebase login
+flutterfire configure --project=fluttterexam --platforms=android --android-package-name=com.example.examflutter
+flutter analyze
+flutter test
+flutter run
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Файлы android/app/google-services.json и lib/firebase_options.dart создаются локально. Для нового Firebase-проекта замените идентификатор проекта в команде настройки.

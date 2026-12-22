@@ -55,3 +55,6 @@ key.properties
 *service-account*.json
 *firebase-adminsdk*.json
 .firebase/
+android/app/google-services.json
+lib/firebase_options.dart
+android/.kotlin/

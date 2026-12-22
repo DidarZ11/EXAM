@@ -1,6 +1,19 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 
-void main() => runApp(const NovaApp());
+import 'firebase_options.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final app = await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+  assert(() {
+    debugPrint('NOVA Firebase ready: ${app.options.projectId}');
+    return true;
+  }());
+  runApp(const NovaApp());
+}
 
 class NovaApp extends StatelessWidget {
   const NovaApp({super.key});
