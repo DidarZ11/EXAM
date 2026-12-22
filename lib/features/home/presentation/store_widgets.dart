@@ -61,7 +61,7 @@ class ProductGrid extends StatelessWidget {
                           bottom: 6,
                           right: 6,
                           child: IconButton.filled(
-                            tooltip: inCart ? l.details : l.add,
+                            tooltip: inCart || p.stock == 0 ? l.details : l.add,
                             style: IconButton.styleFrom(
                               backgroundColor: inCart
                                   ? NovaTheme.lime
@@ -71,7 +71,7 @@ class ProductGrid extends StatelessWidget {
                                   : Colors.white,
                             ),
                             onPressed: () {
-                              if (inCart) {
+                              if (inCart || p.stock == 0) {
                                 open(p);
                               } else {
                                 context.read<BasketCubit>().quantity(p, 1);
@@ -268,7 +268,7 @@ class CartRow extends StatelessWidget {
                   Text('$quantity'),
                   IconButton(
                     tooltip: '+',
-                    onPressed: quantity >= 99
+                    onPressed: quantity >= 99 || quantity >= product.stock
                         ? null
                         : () => cubit.quantity(product, quantity + 1),
                     icon: const Icon(Icons.add),

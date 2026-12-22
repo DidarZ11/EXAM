@@ -1,3 +1,6 @@
+import '../../account/data/account_repository.dart';
+import '../../account/presentation/account_pages.dart';
+import 'product_details.dart';
 import '../../../core/config/firebase_services.dart';
 
 import '../../auth/presentation/auth_cubit.dart';
@@ -97,72 +100,96 @@ class _StoreState extends State<_Store> {
     }
   }
 
-  void open(Product product) {
+  late final AccountRepository? account = _account();
+  AccountRepository? _account() {
+    final uid = context.read<AuthCubit>().state.account?.uid;
+    return uid == null || !FirebaseServices.syncEnabled
+        ? null
+        : AccountRepository(FirebaseServices.db, uid);
+  }
+
+  late final Stream<Recipient>? profile = account?.profile();
+  Recipient recipient = (name: '', city: '');
+  Future<void> open(Product product) async {
+    focus.unfocus();
     final cubit = context.read<BasketCubit>();
-    final l = AppLocalizations.of(context);
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (sheet) => BlocProvider.value(
-        value: cubit,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 36),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Stack(
-                alignment: Alignment.topRight,
-                children: [
-                  Center(child: product.photo(size: 230)),
-                  const Align(
-                    alignment: Alignment.topLeft,
-                    child: CloseButton(),
-                  ),
-                  LikeButton(product),
-                ],
-              ),
-              Text(product.category.title(l)),
-              Text(
-                '★ ${product.rating.toStringAsFixed(1)}    ·    ${l.stock}  ${product.stock}',
-              ),
-              Text(
-                product.title(l),
-                style: const TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Text(
-                priceLabel(product.price, l),
-                style: const TextStyle(fontSize: 20),
-              ),
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: () {
-                  if (!cubit.state.cart.containsKey(product)) {
-                    cubit.quantity(product, 1);
-                  }
-                  Navigator.pop(sheet);
-                  select(3);
-                },
-                child: Text(
-                  cubit.state.cart.containsKey(product) ? l.openCart : l.add,
-                ),
-              ),
-            ],
-          ),
+    final items = context.read<CatalogCubit>().state.items;
+    final cart = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => BlocProvider.value(
+          value: cubit,
+          child: ProductDetails(product, items),
         ),
       ),
     );
+    if (mounted && cart == true) select(3);
+  }
+
+  void orders() {
+    final products = context.read<BasketCubit>().byId;
+    Navigator.push(
+      context,
+      MaterialPageRoute<void>(builder: (_) => OrdersPage(account!, products)),
+    );
+  }
+
+  Future<void> edit({Map<Product, int>? cart}) async {
+    final l = AppLocalizations.of(context);
+    final result = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) =>
+            RecipientPage(repo: account!, initial: recipient, cart: cart),
+      ),
+    );
+    if (!mounted || result == null) return;
+    if (cart == null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(l.saved)));
+      return;
+    }
+    final view = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        icon: const Icon(Icons.check_circle_outline, size: 50),
+        title: Text(l.orderDone),
+        content: Text(
+          '${orderNumber(result)}\n${l.demoOrder}',
+          textAlign: TextAlign.center,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: Text(l.continueShopping),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(l.orders),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    select(0);
+    if (view == true) orders();
   }
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
-    final state = context.watch<BasketCubit>().state;
+    final basket = context.watch<BasketCubit>().state;
+    final data = context.watch<CatalogCubit>().state;
+    final current = {for (final product in data.items) product.id: product};
+    final state = BasketState(
+      cart: {
+        for (final e in basket.cart.entries)
+          current[e.key.id] ?? e.key: e.value,
+      },
+      likes: {for (final p in basket.likes) current[p.id] ?? p},
+      sync: basket.sync,
+    );
     final auth = context.watch<AuthCubit>().state;
     final syncNote = state.sync == SyncStatus.error
         ? TextButton.icon(
@@ -189,7 +216,6 @@ class _StoreState extends State<_Store> {
       Icons.shopping_bag_outlined,
       Icons.person_outline,
     ];
-    final data = context.watch<CatalogCubit>().state;
     final products = filterProducts(data.items, category, query.text, order, l);
     final picks = filterProducts(
       data.items,
@@ -466,6 +492,27 @@ class _StoreState extends State<_Store> {
                     ],
                   ),
                   const SizedBox(height: 18),
+                  if (account != null) ...[
+                    FilledButton.icon(
+                      onPressed:
+                          state.sync != SyncStatus.synced ||
+                              state.cart.entries.any(
+                                (e) => e.value > e.key.stock,
+                              )
+                          ? null
+                          : () => edit(cart: state.cart),
+                      icon: const Icon(Icons.shopping_bag_outlined),
+                      label: Text(l.checkout),
+                    ),
+                    if (state.cart.entries.any((e) => e.value > e.key.stock))
+                      Text(l.orderLimit),
+                  ] else if (auth.account == null &&
+                      FirebaseServices.syncEnabled)
+                    FilledButton(
+                      onPressed: () => AuthScreen.open(context),
+                      child: Text(l.signInOrder),
+                    ),
+                  const SizedBox(height: 12),
                   syncNote,
                 ],
               ]),
@@ -501,6 +548,31 @@ class _StoreState extends State<_Store> {
                   ),
                 ],
                 const SizedBox(height: 12),
+                if (account != null) ...[
+                  StreamBuilder<Recipient>(
+                    stream: profile,
+                    builder: (context, snapshot) {
+                      if (snapshot.hasData) recipient = snapshot.data!;
+                      return ListTile(
+                        leading: const Icon(Icons.manage_accounts_outlined),
+                        title: Text(l.editProfile),
+                        subtitle: snapshot.hasError
+                            ? Text(l.syncError)
+                            : recipient.name.isEmpty
+                            ? null
+                            : Text('${recipient.name} · ${recipient.city}'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => edit(),
+                      );
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.receipt_long_outlined),
+                    title: Text(l.orders),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: orders,
+                  ),
+                ],
                 for (final id in [2, 3])
                   ListTile(
                     leading: Icon(icons[id]),

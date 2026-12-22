@@ -37,4 +37,26 @@ for(const section of ['cart','favorites']){
   await check(owner,'DELETE',path,200);
   await check(owner,'GET',path,404);
 }
-console.log('Firestore emulator: 32 checks passed');
+const me = db+'/'+owner.localId;
+const recipient={name:{stringValue:'Demo'},city:{stringValue:'Almaty'}};
+const order={...recipient,items:{arrayValue:{values:[{mapValue:{fields:{id:{integerValue:'106'},quantity:{integerValue:'1'},price:{integerValue:'100'}}}}]}},total:{integerValue:'100'}};
+async function verify(user,url,method,body,expected){
+  const res=await fetch(url,{method,headers:{'Content-Type':'application/json',...(user?{Authorization:'Bearer '+user.idToken}:{})},body:JSON.stringify(body)});
+  assert.equal(res.status,expected,method+' '+url+' '+await res.text());
+}
+await verify(owner,me,'PATCH',{fields:recipient},200);
+await verify(owner,me,'PATCH',{fields:{...recipient,admin:{booleanValue:true}}},403);
+const commit=db.replace('/documents/novaUsers','/documents:commit');
+const write={update:{name:me.split('/v1/')[1]+'/orders/demo',fields:order},updateTransforms:[{fieldPath:'createdAt',setToServerValue:'REQUEST_TIME'}]};
+await verify(owner,commit,'POST',{writes:[write]},200);
+await verify(owner,commit,'POST',{writes:[write]},403);
+await verify(owner,me+'/orders/demo','DELETE',undefined,403);
+await verify(owner,me+'/orders','GET',undefined,200);
+for(const user of [null,other]){
+  await verify(user,me,'GET',undefined,403);
+  await verify(user,me,'PATCH',{fields:recipient},403);
+  await verify(user,me+'/orders','GET',undefined,403);
+  await verify(user,me+'/orders/demo','GET',undefined,403);
+  await verify(user,commit,'POST',{writes:[{...write,update:{...write.update,name:write.update.name+'2'}}]},403);
+}
+console.log('Firestore emulator: 48 checks passed');

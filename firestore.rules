@@ -6,6 +6,27 @@ service cloud.firestore {
       allow read, write: if collection != 'novaUsers'
         && request.time < timestamp.date(2027, 1, 3);
     }
+    function validRecipient(data) {
+      return data.name is string && data.name.size() >= 2 && data.name.size() <= 60
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 60;
+    }
+    match /novaUsers/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'city'])
+        && validRecipient(request.resource.data);
+    }
+    match /novaUsers/{uid}/orders/{orderId} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name','city','createdAt','items','total'])
+        && validRecipient(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.items.size() <= 194
+        && request.resource.data.total is int && request.resource.data.total > 0;
+    }
     match /novaUsers/{uid}/{section}/{productId} {
       function owner() {
         return request.auth != null && request.auth.uid == uid

@@ -22,6 +22,12 @@ class CatalogRepository {
         price: ((row['price'] as num) * 500).round(),
         rating: (row['rating'] as num).toDouble(),
         stock: row['stock'] as int,
+        brand: saved?.brand ?? row['brand'] as String?,
+        sku: saved?.sku ?? row['sku'] as String?,
+        images:
+            saved?.images ??
+            (row['images'] as List?)?.cast<String>() ??
+            const [],
         ru: saved?.ru ?? row['ru'] as String?,
         kk: saved?.kk ?? row['kk'] as String?,
       );
