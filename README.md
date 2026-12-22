@@ -23,7 +23,7 @@ flutter run --dart-define=NOVA_EMULATORS=true
 
 Локальная сборка использует отдельный экземпляр Firebase и адрес Android-эмулятора 10.0.2.2. При остановке Firebase Emulator Suite данные тестового сервера сбрасываются.
 
-В обычной сборке доступен Firebase Authentication. Синхронизация отключена до публикации и проверки правил доступа по UID. Для проекта с проверенными правилами используйте `flutter run --dart-define=NOVA_CLOUD_SYNC=true`. Файл firestore.rules сохраняет прежний временный доступ вне novaUsers для существующего проекта fluttterexam. Для другого проекта перенесите только блок novaUsers и проверьте отсутствие пересекающихся разрешений.
+Обычная Android-сборка подключается к Firebase Authentication и Firestore проекта fluttterexam. Для отключения синхронизации используйте `flutter run --dart-define=NOVA_CLOUD_SYNC=false`. Для другого проекта перенесите только блок novaUsers, проверьте отсутствие пересекающихся разрешений и включите синхронизацию через `--dart-define=NOVA_CLOUD_SYNC=true`. В файле firestore.rules сохранён временный доступ вне novaUsers до 3 января 2027 года. Этот доступ не нужен для работы NOVA.
 
 ## Архитектура
 

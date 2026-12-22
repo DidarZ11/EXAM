@@ -8,7 +8,11 @@ import '../../firebase_options.dart';
 abstract final class FirebaseServices {
   static const local = kDebugMode && bool.fromEnvironment('NOVA_EMULATORS');
   // Enable cloud sync only on projects with owner-only NOVA rules deployed.
-  static const syncEnabled = local || bool.fromEnvironment('NOVA_CLOUD_SYNC');
+  static bool get syncEnabled =>
+      local ||
+      (const bool.hasEnvironment('NOVA_CLOUD_SYNC')
+          ? const bool.fromEnvironment('NOVA_CLOUD_SYNC')
+          : DefaultFirebaseOptions.android.projectId == 'fluttterexam');
   static FirebaseApp get app =>
       local ? Firebase.app('demo-nova') : Firebase.app();
   static FirebaseAuth get auth => FirebaseAuth.instanceFor(app: app);
