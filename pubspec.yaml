@@ -33,5 +33,7 @@ dev_dependencies:
   json_serializable: ^6.15.2
 
 flutter:
+  assets:
+    - assets/products/
   generate: true
   uses-material-design: true

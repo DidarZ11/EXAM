@@ -6,7 +6,7 @@ import 'firebase_options.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const NovaApp(initialize: initializeFirebase));
+  runApp(const NovaApp(initialize: initializeFirebase, locale: Locale('ru')));
 }
 
 Future<void> initializeFirebase() async {

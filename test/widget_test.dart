@@ -36,7 +36,47 @@ void main() {
     final prefs = context.read<SharedPreferencesAsync>();
     await prefs.setString('probe', 'ok');
     expect(await prefs.getString('probe'), 'ok');
-    expect(find.byIcon(Icons.shopping_bag_outlined), findsOneWidget);
+    expect(find.byType(NavigationDestination), findsNWidgets(5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Store tabs retain search, favorites, cart and theme', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      NovaApp(initialize: () async {}, locale: const Locale('ru')),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder finder) async {
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    final tabs = find.byType(NavigationDestination);
+    await tap(find.byType(TextField));
+    await tester.enterText(find.byType(TextField), 'watch');
+    await tester.pumpAndSettle();
+    expect(find.text('Apple Watch Series 4'), findsOneWidget);
+    await tap(find.byIcon(Icons.favorite_border).first);
+    await tap(tabs.at(2));
+    expect(find.text('Apple Watch Series 4'), findsOneWidget);
+    await tap(find.text('Apple Watch Series 4'));
+    await tap(find.text('В корзину'));
+    await tap(find.byTooltip('+'));
+    expect(find.text('2'), findsWidgets);
+    expect(find.textContaining('179'), findsNWidgets(2));
+    await tap(tabs.at(4));
+    await tap(find.byType(Switch));
+    expect(
+      Theme.of(tester.element(find.byType(Switch))).brightness,
+      Brightness.dark,
+    );
+    await tap(tabs.at(1));
+    expect(find.text('watch'), findsOneWidget);
+    await tap(tabs.first);
+    expect(find.text('NOVA'), findsOneWidget);
   });
 
   for (final entry in {
