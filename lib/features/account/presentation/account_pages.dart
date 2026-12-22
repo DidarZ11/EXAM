@@ -181,7 +181,7 @@ class _OrdersPageState extends State<OrdersPage> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(l.orders)),
+      appBar: AppBar(title: Text(l.purchases)),
       body: SafeArea(
         child: StreamBuilder<List<Order>>(
           stream: stream,
@@ -217,7 +217,9 @@ class _OrdersPageState extends State<OrdersPage> {
                         color: NovaTheme.ink,
                       ),
                     ),
-                    title: Text('${orderNumber(o.id)} · ${l.placed}'),
+                    title: Text(
+                      '${orderNumber(o.id)} · ${o.demo ? l.paidDemo : l.placed}',
+                    ),
                     subtitle: Text(
                       '${DateFormat.yMMMd(l.localeName).add_Hm().format(o.date)}\n${priceLabel(o.total, l)}',
                     ),
@@ -232,11 +234,12 @@ class _OrdersPageState extends State<OrdersPage> {
                             '${item.quantity} × ${priceLabel(item.price, l)}',
                           ),
                         ),
-                      ListTile(
-                        leading: const Icon(Icons.person_outline),
-                        title: Text(o.recipient.name),
-                        subtitle: Text(o.recipient.city),
-                      ),
+                      if (!o.demo)
+                        ListTile(
+                          leading: const Icon(Icons.person_outline),
+                          title: Text(o.recipient.name),
+                          subtitle: Text(o.recipient.city),
+                        ),
                     ],
                   ),
                 );

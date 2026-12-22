@@ -11,7 +11,13 @@ import '../../catalog/presentation/catalog_cubit.dart';
 typedef PickProduct = void Function(Product);
 
 class ProductGrid extends StatelessWidget {
-  const ProductGrid(this.products, this.open, {super.key});
+  const ProductGrid(
+    this.products,
+    this.open, {
+    this.bought = const {},
+    super.key,
+  });
+  final Set<int> bought;
   final List<Product> products;
   final PickProduct open;
 
@@ -56,6 +62,34 @@ class ProductGrid extends StatelessWidget {
                             child: p.photo(),
                           ),
                         ),
+                        if (bought.contains(p.id))
+                          Positioned(
+                            top: 10,
+                            left: 7,
+                            right: 50,
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: NovaTheme.lime,
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: Text(
+                                  l.bought,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: NovaTheme.ink,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         Positioned(top: 4, right: 4, child: LikeButton(p)),
                         Positioned(
                           bottom: 6,

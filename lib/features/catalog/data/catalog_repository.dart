@@ -35,9 +35,13 @@ class CatalogRepository {
   Future<List<Product>> refresh() async {
     final response = await api.fetch();
     final rows = {for (final row in response.products) row['id']: row};
+    if (rows.isEmpty) return [];
     return [
       for (final p in snapshot)
-        if (rows[p.id]?['category'] == p.slug) _product(rows[p.id]!, p),
+        if (p.id < 1000 && rows[p.id]?['category'] == p.slug)
+          _product(rows[p.id]!, p)
+        else
+          p,
     ];
   }
 }

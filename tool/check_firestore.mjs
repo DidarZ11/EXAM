@@ -71,3 +71,26 @@ for(const user of [null,other]){
 }
 await verify(owner,me+'/devices/test','DELETE',undefined,200);
 console.log('Firestore emulator: 57 checks passed');
+
+// Separate sessions, distinct items. Verify both the positive and negative cases.
+const second = db+'/'+other.localId;
+const secondOrder = structuredClone(write);
+secondOrder.update.name = second.split('/v1/')[1]+'/orders/second';
+secondOrder.update.fields.items.arrayValue.values[0].mapValue.fields.id.integerValue = '1191';
+await verify(other,commit,'POST',{writes:[secondOrder]},200);
+for(const [session,root,foreign,id] of [[owner,me,second,'106'],[other,second,me,'1191']]){
+  for(const section of ['favorites','cart']){
+    await verify(session,root+'/'+section+'/'+id,'PATCH',{fields:{quantity:{integerValue:'1'}}},200);
+  }
+}
+for(const [session,root,foreign,id] of [[owner,me,second,'106'],[other,second,me,'1191']]){
+  for(const section of ['favorites','cart','orders']){
+    await verify(session,foreign+'/'+section,'GET',undefined,403);
+    const response=await fetch(root+'/'+section,{headers:{Authorization:'Bearer '+session.idToken}});
+    const {documents}=await response.json();
+    assert.equal(documents.length,1);
+    const value=section==='orders'?documents[0].fields.items.arrayValue.values[0].mapValue.fields.id.integerValue:documents[0].name.split('/').at(-1);
+    assert.equal(value,id);
+  }
+}
+console.log('Two users: independent favorites, carts and purchases verified');

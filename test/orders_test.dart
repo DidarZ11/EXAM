@@ -1,3 +1,4 @@
+import 'package:exam/features/account/presentation/demo_checkout.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:exam/l10n/generated/app_localizations.dart';
 import 'package:exam/features/account/presentation/account_pages.dart';
@@ -6,6 +7,14 @@ import 'package:exam/features/catalog/domain/product.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class TestAccount extends Fake implements AccountRepository {
+  int purchases = 0;
+  @override
+  Future<String> buyDemo(Product p) async {
+    purchases++;
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    return 'abc12345test';
+  }
+
   Recipient? saved;
   @override
   Future<void> save(Recipient profile) async {
@@ -58,6 +67,27 @@ void main() {
     name: 'Powder',
     rating: 4,
     stock: 5,
+  );
+  testWidgets(
+    'Demo confirmation prevents double submission and displays receipt',
+    (tester) async {
+      final repo = TestAccount();
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('ru'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(body: DemoCheckout(p, repo)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(repo.purchases, 0);
+      await tester.tap(find.byType(FilledButton));
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      expect(repo.purchases, 1);
+      expect(find.textContaining('#ABC12345'), findsOneWidget);
+    },
   );
   test('Order keeps original item price and quantity', () {
     final cart = {p: 2};

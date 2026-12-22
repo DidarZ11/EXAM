@@ -1,3 +1,5 @@
+import '../../account/presentation/demo_checkout.dart';
+
 import 'dart:async';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -169,11 +171,14 @@ class _StoreState extends State<_Store>
 
   int tab = 0;
   final history = <int>[];
+  Set<CatalogFilter> filters = {};
   SortOrder order = SortOrder.popular;
   void back() {
     focus.unfocus();
     setState(() {
-      if (tab == 1 && (category != null || query.text.isNotEmpty)) {
+      if (tab == 1 &&
+          (category != null || query.text.isNotEmpty || filters.isNotEmpty)) {
+        filters = {};
         category = null;
         query.clear();
 
@@ -225,6 +230,7 @@ class _StoreState extends State<_Store>
   void catalog([Category? filter]) {
     query.clear();
 
+    filters = {};
     category = filter;
     if (results.hasClients) results.jumpTo(0);
     if (tab == 1) {
@@ -242,22 +248,46 @@ class _StoreState extends State<_Store>
         : AccountRepository(FirebaseServices.db, uid);
   }
 
+  late final Stream<List<Order>>? purchases = account?.history();
+  bool showPurchases = false;
   late final Stream<Recipient>? profile = account?.profile();
   Recipient recipient = (name: '', city: '');
   Future<void> open(Product product) async {
     focus.unfocus();
     final cubit = context.read<BasketCubit>();
     final items = context.read<CatalogCubit>().state.items;
-    final cart = await Navigator.push<bool>(
+    final result = await Navigator.push<Object>(
       context,
       MaterialPageRoute(
         builder: (_) => BlocProvider.value(
           value: cubit,
-          child: ProductDetails(product, items),
+          child: ProductDetails(product, items, canBuy: account != null),
         ),
       ),
     );
-    if (mounted && cart == true) select(3);
+    if (!mounted) return;
+    if (result == true) select(3);
+    if (result is Product) {
+      if (account == null) {
+        AuthScreen.open(context);
+        return;
+      }
+      editing = true;
+      final history = await showModalBottomSheet<bool>(
+        context: context,
+        isScrollControlled: true,
+        isDismissible: false,
+        enableDrag: false,
+        useSafeArea: true,
+        builder: (_) => DemoCheckout(result, account!),
+      );
+      editing = false;
+      if (!mounted) return;
+      if (history == true) orders();
+      final pending = pendingPush;
+      pendingPush = null;
+      if (pending != null) navigatePush(pending);
+    }
   }
 
   void orders() {
@@ -324,7 +354,12 @@ class _StoreState extends State<_Store>
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => StreamBuilder<List<Order>>(
+    stream: purchases,
+    builder: (context, snapshot) => store(context, snapshot),
+  );
+
+  Widget store(BuildContext context, AsyncSnapshot<List<Order>> snapshot) {
     final l = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
     final basket = context.watch<BasketCubit>().state;
@@ -364,14 +399,35 @@ class _StoreState extends State<_Store>
       Icons.shopping_bag_outlined,
       Icons.person_outline,
     ];
-    final products = filterProducts(data.items, category, query.text, order, l);
-    final picks = filterProducts(
+    final products = filterProducts(
       data.items,
-      null,
-      '',
-      SortOrder.popular,
+      category,
+      query.text,
+      order,
       l,
-    ).take(12).toList();
+    ).where((p) => filters.every((f) => f.accepts(p))).toList();
+    final purchasedIds = {
+      for (final o in snapshot.data ?? const <Order>[])
+        for (final item in o.items) item.id,
+    };
+    final purchased = [
+      for (final id in purchasedIds)
+        if (current.containsKey(id)) current[id]!,
+    ];
+    final picks = filterProducts(data.items, null, '', SortOrder.popular, l);
+    final preferred = {
+      for (final p in [...state.likes, ...purchased]) p.slug,
+    };
+    final suggestions = picks
+        .where(
+          (p) =>
+              preferred.contains(p.slug) &&
+              !purchasedIds.contains(p.id) &&
+              !state.likes.contains(p) &&
+              p.stock > 0,
+        )
+        .take(8)
+        .toList();
 
     Widget page(int id, List<Widget> children) => CustomScrollView(
       key: PageStorageKey(id),
@@ -528,12 +584,62 @@ class _StoreState extends State<_Store>
                     Spotlight(open),
                     const SizedBox(height: 12),
                     CategoryGallery(catalog),
+                    if (suggestions.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        l.forYou,
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      SizedBox(
+                        height: 160,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: suggestions.length,
+                          separatorBuilder: (_, i) => const SizedBox(width: 10),
+                          itemBuilder: (_, i) {
+                            final item = suggestions[i];
+                            return SizedBox(
+                              width: 130,
+                              child: InkWell(
+                                onTap: () => open(item),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Expanded(
+                                      child: Center(
+                                        child: item.photo(size: 104),
+                                      ),
+                                    ),
+                                    Text(
+                                      item.title(l),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    FittedBox(
+                                      child: Text(
+                                        priceLabel(item.price, l),
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Expanded(
                           child: Text(
-                            l.popular,
+                            l.allProducts,
                             style: const TextStyle(
                               fontSize: 22,
                               fontWeight: FontWeight.bold,
@@ -545,7 +651,7 @@ class _StoreState extends State<_Store>
                           onPressed: () => catalog(),
                           child: Row(
                             children: [
-                              Text(l.all),
+                              Text(picks.length.toString()),
                               const Icon(Icons.arrow_forward, size: 16),
                             ],
                           ),
@@ -553,13 +659,17 @@ class _StoreState extends State<_Store>
                       ],
                     ),
                     const SizedBox(height: 4),
-                    ProductGrid(picks, open),
+                    ProductGrid(picks, open, bought: purchasedIds),
                   ]),
                   page(1, [
                     search(true),
                     const SizedBox(height: 10),
                     if (query.text.isEmpty && category == null)
                       CategoryGallery(catalog),
+                    QuickFilters(filters, (value) {
+                      results.jumpTo(0);
+                      setState(() => filters = value);
+                    }),
                     if (data.status == CatalogStatus.loading)
                       const LinearProgressIndicator()
                     else if (data.status != CatalogStatus.ready)
@@ -619,13 +729,72 @@ class _StoreState extends State<_Store>
                     if (products.isEmpty)
                       empty(Icons.search_off, l.noResults)
                     else
-                      ProductGrid(products, open),
+                      ProductGrid(products, open, bought: purchasedIds),
                   ]),
                   page(2, [
-                    if (state.likes.isEmpty)
+                    if (account != null) ...[
+                      Row(
+                        children: [
+                          Icon(
+                            state.sync == SyncStatus.synced
+                                ? Icons.cloud_done_outlined
+                                : Icons.cloud_queue,
+                            size: 18,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              auth.account!.email,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      SegmentedButton<bool>(
+                        showSelectedIcon: false,
+                        segments: [
+                          ButtonSegment(
+                            value: false,
+                            label: Text(
+                              '${l.favorites} · ${state.likes.length}',
+                            ),
+                          ),
+                          ButtonSegment(
+                            value: true,
+                            label: Text('${l.bought} · ${purchased.length}'),
+                          ),
+                        ],
+                        selected: {showPurchases},
+                        onSelectionChanged: (v) =>
+                            setState(() => showPurchases = v.single),
+                      ),
+                      const SizedBox(height: 10),
+                      if (showPurchases)
+                        TextButton.icon(
+                          onPressed: orders,
+                          icon: const Icon(Icons.receipt_long_outlined),
+                          label: Text(l.orders),
+                        )
+                      else
+                        syncNote,
+                      const SizedBox(height: 12),
+                    ],
+                    if (showPurchases && snapshot.hasError)
+                      Text(l.syncError)
+                    else if (showPurchases && !snapshot.hasData)
+                      const LinearProgressIndicator()
+                    else if (showPurchases && purchased.isEmpty)
+                      empty(Icons.receipt_long_outlined, l.emptyOrders)
+                    else if (!showPurchases && state.likes.isEmpty)
                       empty(Icons.favorite_border, l.emptyLikes)
                     else
-                      ProductGrid(state.likes.toList(), open),
+                      ProductGrid(
+                        showPurchases ? purchased : state.likes.toList(),
+                        open,
+                        bought: purchasedIds,
+                      ),
                   ]),
                   page(3, [
                     if (state.cart.isEmpty)
@@ -726,7 +895,12 @@ class _StoreState extends State<_Store>
                       ),
                       ListTile(
                         leading: const Icon(Icons.receipt_long_outlined),
-                        title: Text(l.orders),
+                        title: Text(l.purchases),
+                        subtitle: Text(
+                          snapshot.hasError
+                              ? l.syncError
+                              : "${l.bought} · ${purchased.length}",
+                        ),
                         trailing: const Icon(Icons.chevron_right),
                         onTap: orders,
                       ),
@@ -738,7 +912,10 @@ class _StoreState extends State<_Store>
                         trailing: Text(
                           '${id == 2 ? state.likes.length : state.count}  ›',
                         ),
-                        onTap: () => select(id),
+                        onTap: () {
+                          if (id == 2) showPurchases = false;
+                          select(id);
+                        },
                       ),
                     if (push != null) PushTile(push!),
                     ListTile(

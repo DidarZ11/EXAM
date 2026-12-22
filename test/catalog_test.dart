@@ -12,10 +12,10 @@ void main() {
     File('assets/catalog.json').readAsStringSync(),
   );
   test('Every local product and category has a photo', () {
-    expect(snapshot.map((p) => p.id).toSet(), hasLength(194));
+    expect(snapshot.map((p) => p.id).toSet(), hasLength(516));
     expect(snapshot.map((p) => p.category).toSet(), Category.values.toSet());
     for (final p in snapshot) {
-      expect(File('assets/products/${p.id}.webp').existsSync(), isTrue);
+      expect(File(productAsset(p.id)).existsSync(), isTrue);
     }
     for (final c in Category.values) {
       expect(snapshot.singleWhere((p) => p.id == c.cover).category, c);
@@ -71,7 +71,8 @@ void main() {
     expect(cubit.state.items, snapshot);
     await cubit.refresh();
     expect(cubit.state.status, CatalogStatus.ready);
-    expect(cubit.state.items.single.price, 1500);
-    expect(cubit.state.items.single.ru, snapshot.first.ru);
+    expect(cubit.state.items.length, snapshot.length);
+    expect(cubit.state.items.first.price, 1500);
+    expect(cubit.state.items.first.ru, snapshot.first.ru);
   });
 }

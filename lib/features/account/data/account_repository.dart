@@ -6,6 +6,7 @@ typedef Recipient = ({String name, String city});
 typedef OrderLine = ({int id, int quantity, int price, String title});
 typedef Order = ({
   String id,
+  bool demo,
   DateTime date,
   Recipient recipient,
   int total,
@@ -37,6 +38,7 @@ class AccountRepository {
           final data = doc.data();
           return (
             id: doc.id,
+            demo: (data['items'] as List).first['demo'] == true,
             date: (data['createdAt'] as Timestamp).toDate(),
             recipient: _recipient(data),
             total: data['total'] as int,
@@ -53,6 +55,23 @@ class AccountRepository {
           );
         }).toList(),
       );
+
+  Future<String> buyDemo(Product product) async {
+    final lines = orderItems({product: 1});
+    lines.single['demo'] = true;
+    final ref = orders.doc();
+    await db.runTransaction<void>((tx) async {
+      final profile = _recipient((await tx.get(user)).data());
+      tx.set(ref, {
+        'createdAt': FieldValue.serverTimestamp(),
+        'name': profile.name.isEmpty ? 'NOVA Demo' : profile.name,
+        'city': profile.city.isEmpty ? 'Online' : profile.city,
+        'items': lines,
+        'total': product.price,
+      });
+    });
+    return ref.id;
+  }
 
   Future<String> place(Recipient recipient, Map<Product, int> cart) async {
     final order = orders.doc();

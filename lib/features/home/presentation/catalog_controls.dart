@@ -52,10 +52,7 @@ class CategoryGallery extends StatelessWidget {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(8, 5, 8, 1),
-                child: Image.asset(
-                  'assets/products/${c.cover}.webp',
-                  fit: BoxFit.contain,
-                ),
+                child: Image.asset(productAsset(c.cover), fit: BoxFit.contain),
               ),
             ),
             SizedBox(
@@ -195,6 +192,8 @@ List<Product> filterProducts(
             (q.isEmpty ||
                 [
                   p.name,
+                  p.sku,
+                  p.brand,
                   p.ru,
                   p.kk,
                   p.category.title(l),
@@ -209,12 +208,95 @@ List<Product> filterProducts(
     case SortOrder.rating:
       list.sort((a, b) => b.rating.compareTo(a.rating));
     case SortOrder.popular:
-      const picks = [106, 174, 101, 158, 14, 6, 78, 123, 88, 140, 90, 8];
+      const picks = [
+        106,
+        174,
+        1191,
+        2014,
+        101,
+        2001,
+        88,
+        8,
+        1177,
+        14,
+        2009,
+        78,
+        1149,
+        2003,
+        158,
+        140,
+        6,
+        90,
+        123,
+      ];
       final rank = {for (final (i, id) in picks.indexed) id: i};
-      list.sort(
-        (a, b) =>
-            (rank[a.id] ?? 100 + a.id).compareTo(rank[b.id] ?? 100 + b.id),
-      );
+      // Rotate through categories instead of showing a whole page of one model.
+      final counts = <String, int>{};
+      for (final p in list) {
+        if (rank.containsKey(p.id)) continue;
+        final round = counts.update(p.slug, (n) => n + 1, ifAbsent: () => 0);
+        rank[p.id] =
+            picks.length + round * Category.values.length + p.category.index;
+      }
+      list.sort((a, b) => rank[a.id]!.compareTo(rank[b.id]!));
   }
   return list;
+}
+
+enum CatalogFilter {
+  available,
+  top,
+  budget;
+
+  bool accepts(Product p) => switch (this) {
+    available => p.stock > 0,
+    top => p.rating >= 4,
+    budget => p.price <= 50000,
+  };
+}
+
+class QuickFilters extends StatelessWidget {
+  const QuickFilters(this.active, this.onChange, {super.key});
+  final Set<CatalogFilter> active;
+  final ValueChanged<Set<CatalogFilter>> onChange;
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final labels = {
+      CatalogFilter.available: l.stock,
+      CatalogFilter.top: '★ 4.0+',
+      CatalogFilter.budget: '≤ ${priceLabel(50000, l)}',
+    };
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          if (active.isNotEmpty)
+            IconButton(
+              tooltip: l.clearSearch,
+              onPressed: () => onChange({}),
+              icon: const Icon(Icons.close),
+            ),
+          for (final e in labels.entries)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: FilterChip(
+                selected: active.contains(e.key),
+                label: Text(e.value),
+                shape: const StadiumBorder(),
+                onSelected: (yes) {
+                  final next = {...active};
+                  if (yes) {
+                    next.add(e.key);
+                  } else {
+                    next.remove(e.key);
+                  }
+                  onChange(next);
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

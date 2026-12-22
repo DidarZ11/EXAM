@@ -8,7 +8,13 @@ import '../../catalog/presentation/preview_product.dart';
 import 'store_widgets.dart';
 
 class ProductDetails extends StatefulWidget {
-  const ProductDetails(this.initial, this.catalog, {super.key});
+  const ProductDetails(
+    this.initial,
+    this.catalog, {
+    required this.canBuy,
+    super.key,
+  });
+  final bool canBuy;
   final Product initial;
   final List<Product> catalog;
   @override
@@ -214,35 +220,61 @@ class _ProductDetailsState extends State<ProductDetails> {
       bottomNavigationBar: SafeArea(
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    priceLabel(p.price, l),
-                    style: const TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
+              Row(
+                children: [
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        priceLabel(p.price, l),
+                        style: const TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
                     ),
                   ),
-                ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: !inCart && p.stock == 0
+                          ? null
+                          : () {
+                              if (!inCart) {
+                                context.read<BasketCubit>().quantity(p, 1);
+                              }
+                              Navigator.pop(context, true);
+                            },
+                      child: Text(
+                        inCart ? l.openCart : l.add,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton(
-                  onPressed: !inCart && p.stock == 0
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: NovaTheme.lime,
+                    foregroundColor: NovaTheme.ink,
+                  ),
+                  icon: const Icon(Icons.credit_card),
+                  onPressed: p.stock == 0
                       ? null
-                      : () {
-                          if (!inCart) {
-                            context.read<BasketCubit>().quantity(p, 1);
-                          }
-                          Navigator.pop(context, true);
-                        },
-                  child: Text(
-                    inCart ? l.openCart : l.add,
-                    textAlign: TextAlign.center,
+                      : () => Navigator.pop(context, p),
+                  label: Text(
+                    p.stock == 0
+                        ? l.outOfStock
+                        : widget.canBuy
+                        ? l.buyDemo
+                        : l.demoSignin,
                   ),
                 ),
               ),

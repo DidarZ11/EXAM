@@ -7,6 +7,14 @@ export '../domain/product.dart';
 
 enum Category {
   smartphones('smartphones', 123),
+  bags('bags', 2001),
+  tees('tees', 2002),
+  outerwear('outerwear', 2003),
+  storage('storage', 2009),
+  monitors('monitors', 2013),
+  smartwatches('smartwatches', 1121),
+  pants('pants', 139386),
+  extras('extras', 148123),
   laptops('laptops', 78),
   mobileaccessories('mobile-accessories', 101),
   womensbags('womens-bags', 174),
@@ -36,6 +44,14 @@ enum Category {
   final int cover;
   String title(AppLocalizations l) => switch (this) {
     smartphones => l.catsmartphones,
+    bags => l.catbags,
+    tees => l.cattees,
+    outerwear => l.catouterwear,
+    storage => l.catstorage,
+    monitors => l.catmonitors,
+    smartwatches => l.catsmartwatches,
+    pants => l.catpants,
+    extras => l.catextras,
     laptops => l.catlaptops,
     mobileaccessories => l.catmobileaccessories,
     womensbags => l.catwomensbags,
@@ -65,6 +81,15 @@ enum Category {
 String priceLabel(int price, AppLocalizations l) =>
     '${NumberFormat.decimalPattern(l.localeName).format(price)} ₸';
 
+String productAsset(int id) {
+  final ext = id >= 100000
+      ? 'jpg'
+      : id >= 2000
+      ? 'png'
+      : 'webp';
+  return 'assets/products/$id.$ext';
+}
+
 extension ProductView on Product {
   Category get category => Category.values.firstWhere((c) => c.slug == slug);
   String title(AppLocalizations l) => switch (l.localeName) {
@@ -73,7 +98,8 @@ extension ProductView on Product {
     _ => name,
   };
   Image photo({double? size}) => Image.asset(
-    'assets/products/$id.webp',
+    productAsset(id),
+    cacheWidth: id >= 2000 && id < 100000 ? 440 : null,
     width: size,
     height: size,
     fit: BoxFit.contain,
