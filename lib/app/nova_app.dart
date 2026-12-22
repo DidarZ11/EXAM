@@ -1,3 +1,9 @@
+import '../core/config/firebase_services.dart';
+
+import '../features/auth/data/firebase_auth_repository.dart';
+import '../features/auth/domain/auth_repository.dart';
+import '../features/auth/presentation/auth_cubit.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:dio/dio.dart';
 
@@ -21,9 +27,11 @@ class NovaApp extends StatelessWidget {
     required this.initialize,
     required this.snapshot,
     this.locale,
+    this.auth,
     super.key,
   });
   final Locale? locale;
+  final AuthRepository? auth;
   final List<Product> snapshot;
   final Future<void> Function() initialize;
 
@@ -32,6 +40,10 @@ class NovaApp extends StatelessWidget {
     initialize: initialize,
     child: MultiBlocProvider(
       providers: [
+        BlocProvider(
+          create: (_) =>
+              AuthCubit(auth ?? FirebaseAuthRepository(FirebaseServices.auth)),
+        ),
         BlocProvider(
           create: (context) =>
               SettingsCubit(context.read<SharedPreferencesAsync>(), locale)

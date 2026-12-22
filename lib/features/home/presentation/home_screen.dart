@@ -1,3 +1,8 @@
+import '../../../core/config/firebase_services.dart';
+
+import '../../auth/presentation/auth_cubit.dart';
+import '../../auth/presentation/auth_screen.dart';
+import '../../catalog/data/user_items_repository.dart';
 import '../../catalog/presentation/catalog_cubit.dart';
 import 'catalog_controls.dart';
 
@@ -8,14 +13,25 @@ import '../../../app/theme/nova_theme.dart';
 import '../../../core/config/app_config.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/presentation/preview_product.dart';
-import '../../catalog/presentation/preview_cubit.dart';
+import '../../catalog/presentation/basket_cubit.dart';
 import 'store_widgets.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
   @override
-  Widget build(BuildContext context) =>
-      BlocProvider(create: (_) => PreviewCubit(), child: const _Store());
+  Widget build(BuildContext context) {
+    final uid = context.select((AuthCubit c) => c.state.account?.uid);
+    return BlocProvider(
+      key: ValueKey(uid),
+      create: (context) => BasketCubit(
+        context.read<CatalogCubit>().repository.snapshot,
+        uid == null || !FirebaseServices.syncEnabled
+            ? null
+            : FirestoreItems(FirebaseServices.db, uid),
+      ),
+      child: const _Store(),
+    );
+  }
 }
 
 class _Store extends StatefulWidget {
@@ -82,7 +98,7 @@ class _StoreState extends State<_Store> {
   }
 
   void open(Product product) {
-    final cubit = context.read<PreviewCubit>();
+    final cubit = context.read<BasketCubit>();
     final l = AppLocalizations.of(context);
     showModalBottomSheet<void>(
       context: context,
@@ -146,7 +162,24 @@ class _StoreState extends State<_Store> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
-    final state = context.watch<PreviewCubit>().state;
+    final state = context.watch<BasketCubit>().state;
+    final auth = context.watch<AuthCubit>().state;
+    final syncNote = state.sync == SyncStatus.error
+        ? TextButton.icon(
+            onPressed: context.read<BasketCubit>().connect,
+            icon: const Icon(Icons.refresh),
+            label: Text('${l.syncError}. ${l.retry}'),
+          )
+        : Text(
+            switch (state.sync) {
+              SyncStatus.guest =>
+                auth.account == null ? l.guestData : l.preview,
+              SyncStatus.synced => l.synced,
+              _ => l.syncing,
+            },
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall,
+          );
     final dark = Theme.of(context).brightness == Brightness.dark;
     final labels = [l.home, l.catalog, l.favorites, l.cart, l.profile];
     const icons = [
@@ -433,7 +466,7 @@ class _StoreState extends State<_Store> {
                     ],
                   ),
                   const SizedBox(height: 18),
-                  Text(l.preview),
+                  syncNote,
                 ],
               ]),
               page(4, [
@@ -449,14 +482,25 @@ class _StoreState extends State<_Store> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  l.guest,
+                  auth.account?.email ?? l.guest,
                   textAlign: TextAlign.center,
                   style: const TextStyle(
                     fontSize: 23,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 16),
+                if (auth.account == null) ...[
+                  if (FirebaseServices.syncEnabled)
+                    Text(l.authHint, textAlign: TextAlign.center),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: () => AuthScreen.open(context),
+                    icon: const Icon(Icons.login),
+                    label: Text('${l.signIn} / ${l.signUp}'),
+                  ),
+                ],
+                const SizedBox(height: 12),
                 for (final id in [2, 3])
                   ListTile(
                     leading: Icon(icons[id]),
@@ -480,7 +524,18 @@ class _StoreState extends State<_Store> {
                   onChanged: context.read<SettingsCubit>().setDark,
                 ),
                 const Divider(height: 40),
-                Text(l.preview, textAlign: TextAlign.center),
+                syncNote,
+                if (auth.account != null) ...[
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    onPressed: auth.busy
+                        ? null
+                        : context.read<AuthCubit>().signOut,
+                    icon: const Icon(Icons.logout),
+                    label: Text(l.signOut),
+                  ),
+                  if (auth.error != null) Text(l.authFailed),
+                ],
               ]),
             ],
           ),

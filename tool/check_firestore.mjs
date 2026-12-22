@@ -1,0 +1,40 @@
+// Use only with the local Firebase emulators (project demo-nova).
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+
+const db = 'http://127.0.0.1:8086/v1/projects/demo-nova/databases/(default)/documents/novaUsers';
+async function register() {
+  const response = await fetch('http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({email:randomUUID()+'@example.com',password:randomUUID(),returnSecureToken:true}),
+  });
+  assert.equal(response.status,200);
+  return response.json();
+}
+const owner = await register();
+const other = await register();
+async function check(user, method, path, expected, quantity){
+  const response=await fetch(db+'/'+owner.localId+'/'+path,{
+    method, headers:{'Content-Type':'application/json',...(user?{Authorization:'Bearer '+user.idToken}:{})},
+    body:quantity==null?undefined:JSON.stringify({fields:{quantity:{integerValue:String(quantity)}}}),
+  });
+  assert.equal(response.status,expected,method+' '+path);
+}
+for(const section of ['cart','favorites']){
+  const path=section+'/101';
+  await check(owner,'PATCH',path,200,1);
+  await check(owner,'GET',path,200);
+  await check(owner,'GET',section,200);
+  await check(owner,'PATCH',path,section==='cart'?200:403,2);
+  await check(owner,'PATCH',path,403,0);
+  await check(owner,'PATCH',path,403,100);
+  for(const user of [null,other]){
+    await check(user,'GET',path,403);
+    await check(user,'GET',section,403);
+    await check(user,'PATCH',path,403,1);
+    await check(user,'DELETE',path,403);
+  }
+  await check(owner,'DELETE',path,200);
+  await check(owner,'GET',path,404);
+}
+console.log('Firestore emulator: 32 checks passed');

@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/theme/nova_theme.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../catalog/presentation/preview_product.dart';
-import '../../catalog/presentation/preview_cubit.dart';
+import '../../catalog/presentation/basket_cubit.dart';
 
 import '../../catalog/presentation/catalog_cubit.dart';
 
@@ -19,7 +19,7 @@ class ProductGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final colors = Theme.of(context).colorScheme;
-    final cart = context.select((PreviewCubit c) => c.state.cart);
+    final cart = context.select((BasketCubit c) => c.state.cart);
     return SliverLayoutBuilder(
       builder: (context, box) {
         final columns = (box.crossAxisExtent / 168).round().clamp(2, 5);
@@ -74,7 +74,7 @@ class ProductGrid extends StatelessWidget {
                               if (inCart) {
                                 open(p);
                               } else {
-                                context.read<PreviewCubit>().quantity(p, 1);
+                                context.read<BasketCubit>().quantity(p, 1);
                               }
                             },
                             icon: Icon(
@@ -117,13 +117,13 @@ class LikeButton extends StatelessWidget {
   final Product p;
   @override
   Widget build(BuildContext context) {
-    final liked = context.select((PreviewCubit c) => c.state.likes.contains(p));
+    final liked = context.select((BasketCubit c) => c.state.likes.contains(p));
     return IconButton(
       tooltip: AppLocalizations.of(context).favorites,
       style: IconButton.styleFrom(
         backgroundColor: Theme.of(context).colorScheme.surface,
       ),
-      onPressed: () => context.read<PreviewCubit>().toggle(p),
+      onPressed: () => context.read<BasketCubit>().toggle(p),
       icon: Icon(
         liked ? Icons.favorite : Icons.favorite_border,
         color: liked ? const Color(0xffe94759) : null,
@@ -242,7 +242,7 @@ class CartRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final cubit = context.read<PreviewCubit>();
+    final cubit = context.read<BasketCubit>();
     return Row(
       children: [
         product.photo(size: 82),
@@ -268,7 +268,9 @@ class CartRow extends StatelessWidget {
                   Text('$quantity'),
                   IconButton(
                     tooltip: '+',
-                    onPressed: () => cubit.quantity(product, quantity + 1),
+                    onPressed: quantity >= 99
+                        ? null
+                        : () => cubit.quantity(product, quantity + 1),
                     icon: const Icon(Icons.add),
                   ),
                 ],

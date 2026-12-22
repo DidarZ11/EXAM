@@ -1,3 +1,5 @@
+import 'package:exam/features/auth/domain/auth_repository.dart';
+
 import 'dart:io';
 
 import 'package:exam/features/catalog/data/catalog_repository.dart';
@@ -16,6 +18,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
+class GuestRepository extends Fake implements AuthRepository {
+  @override
+  Account? get current => null;
+  @override
+  Stream<Account?> get changes => const Stream.empty();
+}
+
 void main() {
   final snapshot = CatalogRepository.decode(
     File('assets/catalog.json').readAsStringSync(),
@@ -31,7 +40,11 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final init = Completer<void>();
     await tester.pumpWidget(
-      NovaApp(snapshot: snapshot, initialize: () => init.future),
+      NovaApp(
+        auth: GuestRepository(),
+        snapshot: snapshot,
+        initialize: () => init.future,
+      ),
     );
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -56,6 +69,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       NovaApp(
+        auth: GuestRepository(),
         snapshot: snapshot,
         initialize: () async {},
         locale: const Locale('ru'),
@@ -97,6 +111,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       NovaApp(
+        auth: GuestRepository(),
         snapshot: snapshot,
         initialize: () async {},
         locale: const Locale('ru'),
@@ -143,6 +158,7 @@ void main() {
       var attempts = 0;
       await tester.pumpWidget(
         NovaApp(
+          auth: GuestRepository(),
           snapshot: snapshot,
           initialize: () async {
             if (++attempts == 1) throw Exception('internal failure');
