@@ -1,3 +1,10 @@
+import 'dart:async';
+
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../notifications/push_cubit.dart';
+import '../../notifications/push_tile.dart';
 import '../../account/data/account_repository.dart';
 import '../../account/presentation/account_pages.dart';
 import 'product_details.dart';
@@ -43,7 +50,123 @@ class _Store extends StatefulWidget {
   State<_Store> createState() => _StoreState();
 }
 
-class _StoreState extends State<_Store> {
+class _StoreState extends State<_Store>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  PushCubit? push;
+  final subscriptions = <StreamSubscription<RemoteMessage>>[];
+  late final transition = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+    value: 1,
+  );
+  late final ease = CurvedAnimation(
+    parent: transition,
+    curve: Curves.easeOutCubic,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final uid = context.read<AuthCubit>().state.account?.uid;
+    if (uid != null &&
+        !FirebaseServices.local &&
+        FirebaseServices.syncEnabled) {
+      final cubit = PushCubit(
+        uid,
+        FirebaseServices.db,
+        context.read<SharedPreferencesAsync>(),
+        FirebaseMessaging.instance,
+      );
+      push = cubit;
+      subscriptions.add(cubit.opened.listen(navigatePush));
+      subscriptions.add(cubit.received.listen(showPush));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) cubit.start(AppLocalizations.of(context).localeName);
+      });
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final locale = AppLocalizations.of(context).localeName;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) push?.language(locale);
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) push?.refresh();
+  }
+
+  void showPush(RemoteMessage message) {
+    if (!mounted) return;
+    final l = AppLocalizations.of(context);
+    final notification = message.notification;
+    final title = notification?.title ?? AppConfig.name;
+    final body = notification?.body ?? l.pushNew;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 10),
+          content: Text(
+            '$title\n$body',
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+          ),
+          action: SnackBarAction(
+            label: l.pushOpen,
+            onPressed: () => navigatePush(message),
+          ),
+        ),
+      );
+  }
+
+  void navigatePush(RemoteMessage message) {
+    if (!mounted) return;
+    // Keep any open recipient form intact. Navigate when the user leaves it.
+    if (editing) {
+      pendingPush = message;
+      return;
+    }
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    switch (PushTarget.parse(message.data['screen'])) {
+      case PushTarget.product:
+        final id = int.tryParse(message.data['productId']?.toString() ?? '');
+        final p = context.read<BasketCubit>().byId[id];
+        if (p == null) {
+          catalog();
+        } else {
+          open(p);
+        }
+      case PushTarget.cart:
+        select(3);
+      case PushTarget.favorites:
+        select(2);
+      case PushTarget.orders:
+        orders();
+      case PushTarget.catalog:
+        catalog();
+    }
+  }
+
+  Future<void> logout() async {
+    final auth = context.read<AuthCubit>();
+    if (push != null && !await push!.disable()) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(AppLocalizations.of(context).pushError)),
+        );
+      }
+      return;
+    }
+    if (mounted) await auth.signOut();
+  }
+
   int tab = 0;
   final history = <int>[];
   SortOrder order = SortOrder.popular;
@@ -56,6 +179,9 @@ class _StoreState extends State<_Store> {
 
         results.jumpTo(0);
       } else {
+        if (!MediaQuery.disableAnimationsOf(context)) {
+          transition.forward(from: 0);
+        }
         tab = history.isEmpty ? 0 : history.removeLast();
       }
     });
@@ -68,6 +194,13 @@ class _StoreState extends State<_Store> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    for (final s in subscriptions) {
+      s.cancel();
+    }
+    push?.close();
+    ease.dispose();
+    transition.dispose();
     query.dispose();
     focus.dispose();
     results.dispose();
@@ -77,6 +210,7 @@ class _StoreState extends State<_Store> {
   void select(int index) {
     focus.unfocus();
     if (tab == index) return;
+    if (!MediaQuery.disableAnimationsOf(context)) transition.forward(from: 0);
     setState(() {
       if (index == 0) {
         history.clear();
@@ -134,7 +268,21 @@ class _StoreState extends State<_Store> {
     );
   }
 
+  bool editing = false;
+  RemoteMessage? pendingPush;
   Future<void> edit({Map<Product, int>? cart}) async {
+    editing = true;
+    try {
+      await _showEditor(cart);
+    } finally {
+      editing = false;
+      final pending = pendingPush;
+      pendingPush = null;
+      if (mounted && pending != null) navigatePush(pending);
+    }
+  }
+
+  Future<void> _showEditor(Map<Product, int>? cart) async {
     final l = AppLocalizations.of(context);
     final result = await Navigator.push<String>(
       context,
@@ -364,252 +512,263 @@ class _StoreState extends State<_Store> {
         body: SafeArea(
           top: false,
           bottom: false,
-          child: IndexedStack(
-            index: tab,
-            children: [
-              page(0, [
-                search(false),
-                const SizedBox(height: 16),
-                Spotlight(open),
-                const SizedBox(height: 12),
-                CategoryGallery(catalog),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l.popular,
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: -.6,
+          child: FadeTransition(
+            opacity: Tween<double>(begin: .45, end: 1).animate(ease),
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, .026),
+                end: Offset.zero,
+              ).animate(ease),
+              child: IndexedStack(
+                index: tab,
+                children: [
+                  page(0, [
+                    search(false),
+                    const SizedBox(height: 16),
+                    Spotlight(open),
+                    const SizedBox(height: 12),
+                    CategoryGallery(catalog),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l.popular,
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                              letterSpacing: -.6,
+                            ),
+                          ),
                         ),
-                      ),
+                        TextButton(
+                          onPressed: () => catalog(),
+                          child: Row(
+                            children: [
+                              Text(l.all),
+                              const Icon(Icons.arrow_forward, size: 16),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    TextButton(
-                      onPressed: () => catalog(),
-                      child: Row(
+                    const SizedBox(height: 4),
+                    ProductGrid(picks, open),
+                  ]),
+                  page(1, [
+                    search(true),
+                    const SizedBox(height: 10),
+                    if (query.text.isEmpty && category == null)
+                      CategoryGallery(catalog),
+                    if (data.status == CatalogStatus.loading)
+                      const LinearProgressIndicator()
+                    else if (data.status != CatalogStatus.ready)
+                      Row(
                         children: [
-                          Text(l.all),
-                          const Icon(Icons.arrow_forward, size: 16),
+                          Expanded(
+                            child: Text(
+                              data.status == CatalogStatus.empty
+                                  ? l.nothing
+                                  : l.offline,
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: context.read<CatalogCubit>().refresh,
+                            child: Text(l.retry),
+                          ),
                         ],
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                ProductGrid(picks, open),
-              ]),
-              page(1, [
-                search(true),
-                const SizedBox(height: 10),
-                if (query.text.isEmpty && category == null)
-                  CategoryGallery(catalog),
-                if (data.status == CatalogStatus.loading)
-                  const LinearProgressIndicator()
-                else if (data.status != CatalogStatus.ready)
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          data.status == CatalogStatus.empty
-                              ? l.nothing
-                              : l.offline,
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: context.read<CatalogCubit>().refresh,
-                        child: Text(l.retry),
-                      ),
-                    ],
-                  ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${category?.title(l) ?? l.items} · ${products.length}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 18,
-                        ),
-                      ),
-                    ),
-                    if (category != null)
-                      IconButton(
-                        tooltip: l.seeAll,
-                        onPressed: () => catalog(),
-                        icon: const Icon(Icons.close),
-                      ),
-                    PopupMenuButton<SortOrder>(
-                      tooltip: l.sort,
-                      initialValue: order,
-                      onSelected: (value) {
-                        results.jumpTo(0);
-                        setState(() {
-                          order = value;
-                        });
-                      },
-                      itemBuilder: (_) => [
-                        for (final value in SortOrder.values)
-                          PopupMenuItem(
-                            value: value,
-                            child: Text(value.label(l)),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${category?.title(l) ?? l.items} · ${products.length}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 18,
+                            ),
                           ),
-                      ],
-                      icon: const Icon(Icons.sort_rounded),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                if (products.isEmpty)
-                  empty(Icons.search_off, l.noResults)
-                else
-                  ProductGrid(products, open),
-              ]),
-              page(2, [
-                if (state.likes.isEmpty)
-                  empty(Icons.favorite_border, l.emptyLikes)
-                else
-                  ProductGrid(state.likes.toList(), open),
-              ]),
-              page(3, [
-                if (state.cart.isEmpty)
-                  empty(Icons.shopping_bag_outlined, l.emptyCart)
-                else ...[
-                  for (final e in state.cart.entries) CartRow(e.key, e.value),
-                  const Divider(height: 36),
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    children: [
-                      Text(l.total, style: const TextStyle(fontSize: 20)),
-                      Text(
-                        priceLabel(state.total, l),
-                        style: const TextStyle(
-                          fontSize: 22,
-                          fontWeight: FontWeight.bold,
                         ),
+                        if (category != null)
+                          IconButton(
+                            tooltip: l.seeAll,
+                            onPressed: () => catalog(),
+                            icon: const Icon(Icons.close),
+                          ),
+                        PopupMenuButton<SortOrder>(
+                          tooltip: l.sort,
+                          initialValue: order,
+                          onSelected: (value) {
+                            results.jumpTo(0);
+                            setState(() {
+                              order = value;
+                            });
+                          },
+                          itemBuilder: (_) => [
+                            for (final value in SortOrder.values)
+                              PopupMenuItem(
+                                value: value,
+                                child: Text(value.label(l)),
+                              ),
+                          ],
+                          icon: const Icon(Icons.sort_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    if (products.isEmpty)
+                      empty(Icons.search_off, l.noResults)
+                    else
+                      ProductGrid(products, open),
+                  ]),
+                  page(2, [
+                    if (state.likes.isEmpty)
+                      empty(Icons.favorite_border, l.emptyLikes)
+                    else
+                      ProductGrid(state.likes.toList(), open),
+                  ]),
+                  page(3, [
+                    if (state.cart.isEmpty)
+                      empty(Icons.shopping_bag_outlined, l.emptyCart)
+                    else ...[
+                      for (final e in state.cart.entries)
+                        CartRow(e.key, e.value),
+                      const Divider(height: 36),
+                      Wrap(
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Text(l.total, style: const TextStyle(fontSize: 20)),
+                          Text(
+                            priceLabel(state.total, l),
+                            style: const TextStyle(
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 18),
+                      if (account != null) ...[
+                        FilledButton.icon(
+                          onPressed:
+                              state.sync != SyncStatus.synced ||
+                                  state.cart.entries.any(
+                                    (e) => e.value > e.key.stock,
+                                  )
+                              ? null
+                              : () => edit(cart: state.cart),
+                          icon: const Icon(Icons.shopping_bag_outlined),
+                          label: Text(l.checkout),
+                        ),
+                        if (state.cart.entries.any(
+                          (e) => e.value > e.key.stock,
+                        ))
+                          Text(l.orderLimit),
+                      ] else if (auth.account == null &&
+                          FirebaseServices.syncEnabled)
+                        FilledButton(
+                          onPressed: () => AuthScreen.open(context),
+                          child: Text(l.signInOrder),
+                        ),
+                      const SizedBox(height: 12),
+                      syncNote,
+                    ],
+                  ]),
+                  page(4, [
+                    const SizedBox(height: 24),
+                    const CircleAvatar(
+                      radius: 40,
+                      backgroundColor: NovaTheme.lime,
+                      child: Icon(
+                        Icons.person_outline,
+                        color: NovaTheme.ink,
+                        size: 42,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      auth.account?.email ?? l.guest,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 23,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    if (auth.account == null) ...[
+                      if (FirebaseServices.syncEnabled)
+                        Text(l.authHint, textAlign: TextAlign.center),
+                      const SizedBox(height: 14),
+                      FilledButton.icon(
+                        onPressed: () => AuthScreen.open(context),
+                        icon: const Icon(Icons.login),
+                        label: Text('${l.signIn} / ${l.signUp}'),
                       ),
                     ],
-                  ),
-                  const SizedBox(height: 18),
-                  if (account != null) ...[
-                    FilledButton.icon(
-                      onPressed:
-                          state.sync != SyncStatus.synced ||
-                              state.cart.entries.any(
-                                (e) => e.value > e.key.stock,
-                              )
-                          ? null
-                          : () => edit(cart: state.cart),
-                      icon: const Icon(Icons.shopping_bag_outlined),
-                      label: Text(l.checkout),
-                    ),
-                    if (state.cart.entries.any((e) => e.value > e.key.stock))
-                      Text(l.orderLimit),
-                  ] else if (auth.account == null &&
-                      FirebaseServices.syncEnabled)
-                    FilledButton(
-                      onPressed: () => AuthScreen.open(context),
-                      child: Text(l.signInOrder),
-                    ),
-                  const SizedBox(height: 12),
-                  syncNote,
-                ],
-              ]),
-              page(4, [
-                const SizedBox(height: 24),
-                const CircleAvatar(
-                  radius: 40,
-                  backgroundColor: NovaTheme.lime,
-                  child: Icon(
-                    Icons.person_outline,
-                    color: NovaTheme.ink,
-                    size: 42,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  auth.account?.email ?? l.guest,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 23,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                if (auth.account == null) ...[
-                  if (FirebaseServices.syncEnabled)
-                    Text(l.authHint, textAlign: TextAlign.center),
-                  const SizedBox(height: 14),
-                  FilledButton.icon(
-                    onPressed: () => AuthScreen.open(context),
-                    icon: const Icon(Icons.login),
-                    label: Text('${l.signIn} / ${l.signUp}'),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                if (account != null) ...[
-                  StreamBuilder<Recipient>(
-                    stream: profile,
-                    builder: (context, snapshot) {
-                      if (snapshot.hasData) recipient = snapshot.data!;
-                      return ListTile(
-                        leading: const Icon(Icons.manage_accounts_outlined),
-                        title: Text(l.editProfile),
-                        subtitle: snapshot.hasError
-                            ? Text(l.syncError)
-                            : recipient.name.isEmpty
-                            ? null
-                            : Text('${recipient.name} · ${recipient.city}'),
+                    const SizedBox(height: 12),
+                    if (account != null) ...[
+                      StreamBuilder<Recipient>(
+                        stream: profile,
+                        builder: (context, snapshot) {
+                          if (snapshot.hasData) recipient = snapshot.data!;
+                          return ListTile(
+                            leading: const Icon(Icons.manage_accounts_outlined),
+                            title: Text(l.editProfile),
+                            subtitle: snapshot.hasError
+                                ? Text(l.syncError)
+                                : recipient.name.isEmpty
+                                ? null
+                                : Text('${recipient.name} · ${recipient.city}'),
+                            trailing: const Icon(Icons.chevron_right),
+                            onTap: () => edit(),
+                          );
+                        },
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.receipt_long_outlined),
+                        title: Text(l.orders),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () => edit(),
-                      );
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.receipt_long_outlined),
-                    title: Text(l.orders),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: orders,
-                  ),
-                ],
-                for (final id in [2, 3])
-                  ListTile(
-                    leading: Icon(icons[id]),
-                    title: Text(labels[id]),
-                    trailing: Text(
-                      '${id == 2 ? state.likes.length : state.count}  ›',
+                        onTap: orders,
+                      ),
+                    ],
+                    for (final id in [2, 3])
+                      ListTile(
+                        leading: Icon(icons[id]),
+                        title: Text(labels[id]),
+                        trailing: Text(
+                          '${id == 2 ? state.likes.length : state.count}  ›',
+                        ),
+                        onTap: () => select(id),
+                      ),
+                    if (push != null) PushTile(push!),
+                    ListTile(
+                      leading: const Icon(Icons.language),
+                      title: Text(l.language),
+                      subtitle: Text(languages[l.localeName]!),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => pickLanguage(context),
                     ),
-                    onTap: () => select(id),
-                  ),
-                ListTile(
-                  leading: const Icon(Icons.language),
-                  title: Text(l.language),
-                  subtitle: Text(languages[l.localeName]!),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => pickLanguage(context),
-                ),
-                SwitchListTile(
-                  secondary: const Icon(Icons.dark_mode_outlined),
-                  title: Text(l.dark),
-                  value: dark,
-                  onChanged: context.read<SettingsCubit>().setDark,
-                ),
-                const Divider(height: 40),
-                syncNote,
-                if (auth.account != null) ...[
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    onPressed: auth.busy
-                        ? null
-                        : context.read<AuthCubit>().signOut,
-                    icon: const Icon(Icons.logout),
-                    label: Text(l.signOut),
-                  ),
-                  if (auth.error != null) Text(l.authFailed),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.dark_mode_outlined),
+                      title: Text(l.dark),
+                      value: dark,
+                      onChanged: context.read<SettingsCubit>().setDark,
+                    ),
+                    const Divider(height: 40),
+                    syncNote,
+                    if (auth.account != null) ...[
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        onPressed: auth.busy ? null : logout,
+                        icon: const Icon(Icons.logout),
+                        label: Text(l.signOut),
+                      ),
+                      if (auth.error != null) Text(l.authFailed),
+                    ],
+                  ]),
                 ],
-              ]),
-            ],
+              ),
+            ),
           ),
         ),
         bottomNavigationBar: DecoratedBox(

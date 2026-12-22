@@ -16,6 +16,16 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['name', 'city'])
         && validRecipient(request.resource.data);
     }
+    match /novaUsers/{uid}/devices/{deviceId} {
+      allow get, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['token','language','updatedAt'])
+        && request.resource.data.token is string
+        && request.resource.data.token.size() >= 20
+        && request.resource.data.token.size() <= 4096
+        && request.resource.data.language in ['ru','kk','en']
+        && request.resource.data.updatedAt == request.time;
+    }
     match /novaUsers/{uid}/orders/{orderId} {
       allow read: if request.auth != null && request.auth.uid == uid;
       allow create: if request.auth != null && request.auth.uid == uid

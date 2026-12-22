@@ -1,4 +1,5 @@
 import 'package:exam/features/auth/domain/auth_repository.dart';
+import 'package:exam/features/notifications/push_cubit.dart';
 
 import 'dart:io';
 
@@ -26,6 +27,14 @@ class GuestRepository extends Fake implements AuthRepository {
 }
 
 void main() {
+  test('Push navigation only accepts supported destinations', () {
+    for (final target in PushTarget.values) {
+      expect(PushTarget.parse(target.name), target);
+    }
+    for (final invalid in [null, 'https://example.com', 'unknown', 12]) {
+      expect(PushTarget.parse(invalid), PushTarget.catalog);
+    }
+  });
   final snapshot = CatalogRepository.decode(
     File('assets/catalog.json').readAsStringSync(),
   );

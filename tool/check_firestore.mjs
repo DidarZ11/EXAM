@@ -59,4 +59,15 @@ for(const user of [null,other]){
   await verify(user,me+'/orders/demo','GET',undefined,403);
   await verify(user,commit,'POST',{writes:[{...write,update:{...write.update,name:write.update.name+'2'}}]},403);
 }
-console.log('Firestore emulator: 48 checks passed');
+const device = {update:{name:me.split('/v1/')[1]+'/devices/test',fields:{
+  token:{stringValue:randomUUID()},language:{stringValue:'ru'}
+}},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]};
+await verify(owner,commit,'POST',{writes:[device]},200);
+await verify(owner,me+'/devices/test','GET',undefined,200);
+for(const user of [null,other]){
+  await verify(user,me+'/devices/test','GET',undefined,403);
+  await verify(user,commit,'POST',{writes:[device]},403);
+  await verify(user,me+'/devices/test','DELETE',undefined,403);
+}
+await verify(owner,me+'/devices/test','DELETE',undefined,200);
+console.log('Firestore emulator: 57 checks passed');

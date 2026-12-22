@@ -124,10 +124,22 @@ class LikeButton extends StatelessWidget {
         backgroundColor: Theme.of(context).colorScheme.surface,
       ),
       onPressed: () => context.read<BasketCubit>().toggle(p),
-      icon: Icon(
-        liked ? Icons.favorite : Icons.favorite_border,
-        color: liked ? const Color(0xffe94759) : null,
-        size: 21,
+      icon: AnimatedSwitcher(
+        duration: Duration(
+          milliseconds: MediaQuery.disableAnimationsOf(context) ? 0 : 340,
+        ),
+        transitionBuilder: (child, animation) => ScaleTransition(
+          scale: Tween<double>(begin: .55, end: 1).animate(
+            CurvedAnimation(parent: animation, curve: Curves.easeOutBack),
+          ),
+          child: FadeTransition(opacity: animation, child: child),
+        ),
+        child: Icon(
+          liked ? Icons.favorite : Icons.favorite_border,
+          key: ValueKey(liked),
+          color: liked ? const Color(0xffe94759) : null,
+          size: 21,
+        ),
       ),
     );
   }

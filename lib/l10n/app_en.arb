@@ -1,4 +1,13 @@
 {
+  "notifications": "Notifications",
+  "pushHint": "Get store updates on this device",
+  "pushOn": "Notifications enabled",
+  "pushOff": "Notifications disabled",
+  "pushBlocked": "Allow notifications in Android settings",
+  "pushSettings": "Android settings",
+  "pushError": "Could not set up notifications",
+  "pushOpen": "Open",
+  "pushNew": "Store updates available",
   "orders": "My orders",
   "editProfile": "Edit profile",
   "name": "Full name",
