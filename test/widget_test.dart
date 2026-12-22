@@ -1,14 +1,105 @@
-import 'package:exam/main.dart';
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:exam/app/nova_app.dart';
+import 'package:exam/app/startup/startup_cubit.dart';
+import 'package:exam/core/errors/app_failure.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 void main() {
-  testWidgets('NOVA starts on a small Android screen', (tester) async {
+  setUp(() {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+  });
+  testWidgets('NOVA starts on a small screen with shared services', (
+    tester,
+  ) async {
     await tester.binding.setSurfaceSize(const Size(320, 568));
     addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.pumpWidget(const NovaApp());
-    expect(find.text('NOVA'), findsOneWidget);
+    final init = Completer<void>();
+    await tester.pumpWidget(NovaApp(initialize: () => init.future));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('NOVA'), findsNothing);
+    init.complete();
+    await tester.pumpAndSettle();
+    final context = tester.element(find.text('NOVA'));
+    final client = context.read<Dio>();
+    expect(Uri.parse(client.options.baseUrl).isAbsolute, isTrue);
+    expect(client.options.connectTimeout, isNotNull);
+    final prefs = context.read<SharedPreferencesAsync>();
+    await prefs.setString('probe', 'ok');
+    expect(await prefs.getString('probe'), 'ok');
     expect(find.byIcon(Icons.shopping_bag_outlined), findsOneWidget);
-    expect(tester.takeException(), isNull);
+  });
+
+  for (final entry in {
+    'ru': 'Повторить',
+    'kk': 'Қайталау',
+    'en': 'Retry',
+  }.entries) {
+    testWidgets('Localized retry in ${entry.key}', (tester) async {
+      final dispatcher = tester.binding.platformDispatcher;
+      dispatcher.localesTestValue = [Locale(entry.key)];
+      addTearDown(dispatcher.clearLocalesTestValue);
+      var attempts = 0;
+      await tester.pumpWidget(
+        NovaApp(
+          initialize: () async {
+            if (++attempts == 1) throw Exception('internal failure');
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('internal failure'), findsNothing);
+      await tester.tap(find.text(entry.value));
+      await tester.pumpAndSettle();
+      expect(attempts, 2);
+      expect(find.text('NOVA'), findsOneWidget);
+    });
+  }
+
+  test(
+    'Concurrent startup and late completion after disposal are safe',
+    () async {
+      var attempts = 0;
+      final init = Completer<void>();
+      final cubit = StartupCubit(() {
+        attempts++;
+        return init.future;
+      });
+      final first = cubit.start();
+      await cubit.start();
+      expect(attempts, 1);
+      await cubit.close();
+      init.complete();
+      await first;
+      expect(cubit.state, isA<Starting>());
+    },
+  );
+
+  test('Network, permissions and unexpected errors are distinct', () {
+    expect(
+      AppFailure.from(
+        DioException(
+          requestOptions: RequestOptions(),
+          type: DioExceptionType.connectionTimeout,
+        ),
+      ),
+      AppFailure.network,
+    );
+    expect(
+      AppFailure.from(
+        FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'),
+      ),
+      AppFailure.denied,
+    );
+    expect(AppFailure.from(const FormatException()), AppFailure.unexpected);
   });
 }

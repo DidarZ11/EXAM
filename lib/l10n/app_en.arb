@@ -1,0 +1,6 @@
+{
+  "@@locale": "en",
+  "startFailed": "Could not start the app",
+  "networkError": "Check your internet connection",
+  "retry": "Retry"
+}
