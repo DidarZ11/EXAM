@@ -1,4 +1,4 @@
-package com.example.exam
+package kz.inkon.nova
 
 import io.flutter.embedding.android.FlutterActivity
 
