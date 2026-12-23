@@ -94,3 +94,30 @@ for(const [session,root,foreign,id] of [[owner,me,second,'106'],[other,second,me
   }
 }
 console.log('Two users: independent favorites, carts and purchases verified');
+
+const reviews = db.replace('/novaUsers','/novaReviews/123/entries');
+const review = {
+  update: {name: reviews.split('/v1/')[1]+'/'+owner.localId, fields: {
+    stars: {integerValue:'5'}, text: {stringValue:'Хороший экран'}
+  }},
+  updateTransforms: [{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}],
+};
+const post = (user, data, status) => verify(user,commit,'POST',{writes:[data]},status);
+await post(owner,review,200);
+review.update.fields.stars.integerValue='4';
+await post(owner,review,200);
+for (const visitor of [null,other]) {
+  await verify(visitor,reviews,'GET',undefined,200);
+  await post(visitor,review,403);
+  await verify(visitor,reviews+'/'+owner.localId,'DELETE',undefined,403);
+}
+for (const invalid of [{stars:{integerValue:'0'}},{stars:{integerValue:'6'}},
+    {text:{stringValue:'  '}},{text:{stringValue:'x'.repeat(801)}},{email:{stringValue:'hidden'}}]) {
+  await post(owner,{...review,update:{...review.update,fields:{...review.update.fields,...invalid}}},403);
+}
+await post(other,{...review,update:{...review.update,name:reviews.split('/v1/')[1]+'/'+other.localId}},200);
+const page=await (await fetch(reviews)).json();
+assert.equal(page.documents.length,2);
+assert.equal(page.documents[0].fields.text.stringValue,'Хороший экран');
+await verify(owner,reviews+'/'+owner.localId,'DELETE',undefined,200);
+console.log('Public reviews: two authors, guest reads, edits, validation and deletion verified');

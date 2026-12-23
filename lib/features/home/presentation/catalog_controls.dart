@@ -184,20 +184,28 @@ List<Product> filterProducts(
   SortOrder sort,
   AppLocalizations l,
 ) {
-  final q = query.trim().toLowerCase();
+  final q = query.trim().toLowerCase().split(RegExp(r'\s+'));
   final list = all
       .where(
         (p) =>
             (category == null || p.category == category) &&
-            (q.isEmpty ||
+            (q.first.isEmpty ||
                 [
-                  p.name,
-                  p.sku,
-                  p.brand,
-                  p.ru,
-                  p.kk,
-                  p.category.title(l),
-                ].any((name) => name?.toLowerCase().contains(q) ?? false)),
+                      p.name,
+                      p.sku,
+                      p.brand,
+                      p.chip,
+                      p.screen,
+                      p.color,
+                      if (p.storage == 1024) '1024',
+                      p.ru,
+                      p.kk,
+                      p.category.title(l),
+                    ]
+                    .whereType<String>()
+                    .join(' ')
+                    .toLowerCase()
+                    .containsAllTerms(q)),
       )
       .toList();
   switch (sort) {
@@ -208,40 +216,53 @@ List<Product> filterProducts(
     case SortOrder.rating:
       list.sort((a, b) => b.rating.compareTo(a.rating));
     case SortOrder.popular:
-      const picks = [
-        106,
-        174,
-        1191,
-        2014,
-        101,
-        2001,
-        88,
-        8,
-        1177,
-        14,
-        2009,
-        78,
-        1149,
-        2003,
-        158,
-        140,
-        6,
-        90,
-        123,
-      ];
-      final rank = {for (final (i, id) in picks.indexed) id: i};
-      // Rotate through categories instead of showing a whole page of one model.
-      final counts = <String, int>{};
-      for (final p in list) {
-        if (rank.containsKey(p.id)) continue;
-        final round = counts.update(p.slug, (n) => n + 1, ifAbsent: () => 0);
-        rank[p.id] =
-            picks.length + round * Category.values.length + p.category.index;
-      }
-      list.sort((a, b) => rank[a.id]!.compareTo(rank[b.id]!));
+      break;
   }
   return list;
 }
+
+List<Product> popularProducts(List<Product> all) {
+  final list = all.toList();
+  const picks = [
+    106,
+    174,
+    1191,
+    2014,
+    101,
+    2001,
+    88,
+    8,
+    1177,
+    14,
+    2009,
+    78,
+    1149,
+    2003,
+    158,
+    140,
+    6,
+    90,
+    123,
+  ];
+  final rank = {for (final (i, id) in picks.indexed) id: i};
+  // Rotate through categories instead of showing a whole page of one model.
+  final counts = <String, int>{};
+  for (final p in list) {
+    if (rank.containsKey(p.id)) continue;
+    final round = counts.update(p.slug, (n) => n + 1, ifAbsent: () => 0);
+    rank[p.id] =
+        picks.length + round * Category.values.length + p.category.index;
+  }
+  list.sort((a, b) => rank[a.id]!.compareTo(rank[b.id]!));
+  return list;
+}
+
+extension on String {
+  bool containsAllTerms(List<String> terms) => terms.every(contains);
+}
+
+String capacityLabel(int value, AppLocalizations l) =>
+    value == 1024 ? '1 ${l.tbUnit}' : '$value ${l.gbUnit}';
 
 enum CatalogFilter {
   available,

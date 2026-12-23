@@ -37,11 +37,20 @@ enum Category {
   womensdresses('womens-dresses', 177),
   womensjewellery('womens-jewellery', 182),
   womensshoes('womens-shoes', 189),
-  womenswatches('womens-watches', 190);
+  womenswatches('womens-watches', 190),
+  caps('caps', 139492),
+  ties('ties', 158902),
+  scarves('scarves', 133992),
+  skirts('skirts', 105005),
+  shorts('shorts', 128140),
+  sweaters('sweaters', 120217),
+  socks('socks', 102216),
+  laptopbags('laptopbags', 151948);
 
   const Category(this.slug, this.cover);
   final String slug;
   final int cover;
+  static final bySlug = {for (final c in values) c.slug: c};
   String title(AppLocalizations l) => switch (this) {
     smartphones => l.catsmartphones,
     bags => l.catbags,
@@ -75,6 +84,14 @@ enum Category {
     womensjewellery => l.catwomensjewellery,
     womensshoes => l.catwomensshoes,
     womenswatches => l.catwomenswatches,
+    caps => l.catcaps,
+    ties => l.catties,
+    scarves => l.catscarves,
+    skirts => l.catskirts,
+    shorts => l.catshorts,
+    sweaters => l.catsweaters,
+    socks => l.catsocks,
+    laptopbags => l.catlaptopbags,
   };
 }
 
@@ -91,14 +108,14 @@ String productAsset(int id) {
 }
 
 extension ProductView on Product {
-  Category get category => Category.values.firstWhere((c) => c.slug == slug);
+  Category get category => Category.bySlug[slug]!;
   String title(AppLocalizations l) => switch (l.localeName) {
     'ru' => ru ?? name,
     'kk' => kk ?? name,
     _ => name,
   };
   Image photo({double? size}) => Image.asset(
-    productAsset(id),
+    productAsset(photoId ?? id),
     cacheWidth: id >= 2000 && id < 100000 ? 440 : null,
     width: size,
     height: size,

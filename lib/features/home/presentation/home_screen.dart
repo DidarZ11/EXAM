@@ -2,6 +2,10 @@ import '../../account/presentation/demo_checkout.dart';
 
 import 'dart:async';
 
+import 'package:firebase_core/firebase_core.dart';
+
+import '../../catalog/data/review_repository.dart';
+
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -172,12 +176,17 @@ class _StoreState extends State<_Store>
   int tab = 0;
   final history = <int>[];
   Set<CatalogFilter> filters = {};
+  int? capacity;
   SortOrder order = SortOrder.popular;
   void back() {
     focus.unfocus();
     setState(() {
       if (tab == 1 &&
-          (category != null || query.text.isNotEmpty || filters.isNotEmpty)) {
+          (category != null ||
+              query.text.isNotEmpty ||
+              filters.isNotEmpty ||
+              capacity != null)) {
+        capacity = null;
         filters = {};
         category = null;
         query.clear();
@@ -196,6 +205,8 @@ class _StoreState extends State<_Store>
   final query = TextEditingController();
   final focus = FocusNode();
   final results = ScrollController();
+  List<Product>? _catalog;
+  late List<Product> picks;
 
   @override
   void dispose() {
@@ -228,6 +239,7 @@ class _StoreState extends State<_Store>
   }
 
   void catalog([Category? filter]) {
+    capacity = null;
     query.clear();
 
     filters = {};
@@ -261,12 +273,20 @@ class _StoreState extends State<_Store>
       MaterialPageRoute(
         builder: (_) => BlocProvider.value(
           value: cubit,
-          child: ProductDetails(product, items, canBuy: account != null),
+          child: ProductDetails(
+            product,
+            items,
+            canBuy: account != null,
+            reviews: FirebaseServices.syncEnabled && Firebase.apps.isNotEmpty
+                ? ReviewRepository(FirebaseServices.db, account?.user.id)
+                : null,
+          ),
         ),
       ),
     );
     if (!mounted) return;
     if (result == true) select(3);
+    if (result == 'signIn') AuthScreen.open(context);
     if (result is Product) {
       if (account == null) {
         AuthScreen.open(context);
@@ -399,13 +419,24 @@ class _StoreState extends State<_Store>
       Icons.shopping_bag_outlined,
       Icons.person_outline,
     ];
-    final products = filterProducts(
-      data.items,
+    if (!identical(_catalog, data.items)) {
+      _catalog = data.items;
+      picks = popularProducts(data.items);
+    }
+    final matches = filterProducts(
+      picks,
       category,
       query.text,
       order,
       l,
     ).where((p) => filters.every((f) => f.accepts(p))).toList();
+    final sizes = <int>{
+      ?capacity,
+      ...matches.map((p) => p.storage).whereType<int>(),
+    }.toList()..sort();
+    final products = capacity == null
+        ? matches
+        : matches.where((p) => p.storage == capacity).toList();
     final purchasedIds = {
       for (final o in snapshot.data ?? const <Order>[])
         for (final item in o.items) item.id,
@@ -414,7 +445,6 @@ class _StoreState extends State<_Store>
       for (final id in purchasedIds)
         if (current.containsKey(id)) current[id]!,
     ];
-    final picks = filterProducts(data.items, null, '', SortOrder.popular, l);
     final preferred = {
       for (final p in [...state.likes, ...purchased]) p.slug,
     };
@@ -429,26 +459,35 @@ class _StoreState extends State<_Store>
         .take(8)
         .toList();
 
-    Widget page(int id, List<Widget> children) => CustomScrollView(
-      key: PageStorageKey(id),
-      primary: false,
-      controller: id == 1 ? results : null,
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
-          sliver: SliverMainAxisGroup(
-            slivers: [
-              for (final child in children)
-                if (child is ProductGrid)
-                  child
-                else
-                  SliverToBoxAdapter(child: child),
-            ],
+    Widget page(int id, List<Widget> children) {
+      final scroll = CustomScrollView(
+        physics: id == 1 ? const AlwaysScrollableScrollPhysics() : null,
+        key: PageStorageKey(id),
+        primary: false,
+        controller: id == 1 ? results : null,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
+            sliver: SliverMainAxisGroup(
+              slivers: [
+                for (final child in children)
+                  if (child is ProductGrid)
+                    child
+                  else
+                    SliverToBoxAdapter(child: child),
+              ],
+            ),
           ),
-        ),
-      ],
-    );
+        ],
+      );
+
+      if (id != 1) return scroll;
+      return RefreshIndicator(
+        onRefresh: context.read<CatalogCubit>().refresh,
+        child: scroll,
+      );
+    }
 
     Widget empty(IconData icon, String title) => Padding(
       padding: const EdgeInsets.only(top: 72),
@@ -670,6 +709,25 @@ class _StoreState extends State<_Store>
                       results.jumpTo(0);
                       setState(() => filters = value);
                     }),
+                    if (capacity != null ||
+                        (sizes.isNotEmpty &&
+                            (category == Category.smartphones ||
+                                query.text.trim().isNotEmpty)))
+                      Wrap(
+                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(l.storageLabel),
+                          for (final size in sizes)
+                            FilterChip(
+                              showCheckmark: false,
+                              label: Text(capacityLabel(size, l)),
+                              selected: size == capacity,
+                              onSelected: (yes) =>
+                                  setState(() => capacity = yes ? size : null),
+                            ),
+                        ],
+                      ),
                     if (data.status == CatalogStatus.loading)
                       const LinearProgressIndicator()
                     else if (data.status != CatalogStatus.ready)
@@ -678,7 +736,7 @@ class _StoreState extends State<_Store>
                           Expanded(
                             child: Text(
                               data.status == CatalogStatus.empty
-                                  ? l.nothing
+                                  ? l.noCatalogUpdates
                                   : l.offline,
                             ),
                           ),
@@ -691,14 +749,32 @@ class _StoreState extends State<_Store>
                     Row(
                       children: [
                         Expanded(
-                          child: Text(
-                            '${category?.title(l) ?? l.items} · ${products.length}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 18,
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${category?.title(l) ?? l.items} · ${products.length}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 18,
+                                ),
+                              ),
+                              if (data.checked > 0 &&
+                                  category == null &&
+                                  products.length == data.items.length)
+                                Text(
+                                  l.checkedProducts(data.checked),
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                            ],
                           ),
                         ),
+                        if (data.status == CatalogStatus.ready)
+                          IconButton(
+                            tooltip: l.refreshCatalog,
+                            onPressed: context.read<CatalogCubit>().refresh,
+                            icon: const Icon(Icons.refresh_rounded),
+                          ),
                         if (category != null)
                           IconButton(
                             tooltip: l.seeAll,

@@ -17,7 +17,14 @@ class CatalogRepository {
   static Product _product(Map<String, dynamic> row, [Product? saved]) =>
       Product(
         id: row['id'] as int,
-        name: row['title'] as String,
+        name: saved?.family != null ? saved!.name : row['title'] as String,
+        family: saved?.family ?? row['family'] as int?,
+        storage: saved?.storage ?? row['storage'] as int?,
+        photoId: saved?.photoId ?? row['photoId'] as int?,
+        chip: saved?.chip ?? row['chip'] as String?,
+        screen: saved?.screen ?? row['screen'] as String?,
+        color: saved?.color ?? row['color'] as String?,
+        season: saved?.season ?? row['season'] as String?,
         slug: row['category'] as String,
         price: ((row['price'] as num) * 500).round(),
         rating: (row['rating'] as num).toDouble(),
@@ -32,16 +39,13 @@ class CatalogRepository {
         kk: saved?.kk ?? row['kk'] as String?,
       );
 
-  Future<List<Product>> refresh() async {
+  Future<Map<int, Product>> refresh() async {
     final response = await api.fetch();
     final rows = {for (final row in response.products) row['id']: row};
-    if (rows.isEmpty) return [];
-    return [
+    return {
       for (final p in snapshot)
         if (p.id < 1000 && rows[p.id]?['category'] == p.slug)
-          _product(rows[p.id]!, p)
-        else
-          p,
-    ];
+          p.id: _product(rows[p.id]!, p),
+    };
   }
 }
