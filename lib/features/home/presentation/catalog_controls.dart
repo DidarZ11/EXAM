@@ -3,6 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../app/theme/nova_theme.dart';
 import '../../../l10n/generated/app_localizations.dart';
+import '../../catalog/presentation/catalog_filter_cubit.dart';
 import '../../catalog/presentation/preview_product.dart';
 
 const languages = {'ru': 'Русский', 'kk': 'Қазақша', 'en': 'English'};
@@ -163,118 +164,8 @@ class CategoryGallery extends StatelessWidget {
   }
 }
 
-enum SortOrder {
-  popular,
-  cheap,
-  expensive,
-  rating;
-
-  String label(AppLocalizations l) => switch (this) {
-    popular => l.popular,
-    cheap => l.cheaper,
-    expensive => l.pricier,
-    rating => l.rating,
-  };
-}
-
-List<Product> filterProducts(
-  List<Product> all,
-  Category? category,
-  String query,
-  SortOrder sort,
-  AppLocalizations l,
-) {
-  final q = query.trim().toLowerCase().split(RegExp(r'\s+'));
-  final list = all
-      .where(
-        (p) =>
-            (category == null || p.category == category) &&
-            (q.first.isEmpty ||
-                [
-                      p.name,
-                      p.sku,
-                      p.brand,
-                      p.chip,
-                      p.screen,
-                      p.color,
-                      if (p.storage == 1024) '1024',
-                      p.ru,
-                      p.kk,
-                      p.category.title(l),
-                    ]
-                    .whereType<String>()
-                    .join(' ')
-                    .toLowerCase()
-                    .containsAllTerms(q)),
-      )
-      .toList();
-  switch (sort) {
-    case SortOrder.cheap:
-      list.sort((a, b) => a.price.compareTo(b.price));
-    case SortOrder.expensive:
-      list.sort((a, b) => b.price.compareTo(a.price));
-    case SortOrder.rating:
-      list.sort((a, b) => b.rating.compareTo(a.rating));
-    case SortOrder.popular:
-      break;
-  }
-  return list;
-}
-
-List<Product> popularProducts(List<Product> all) {
-  final list = all.toList();
-  const picks = [
-    106,
-    174,
-    1191,
-    2014,
-    101,
-    2001,
-    88,
-    8,
-    1177,
-    14,
-    2009,
-    78,
-    1149,
-    2003,
-    158,
-    140,
-    6,
-    90,
-    123,
-  ];
-  final rank = {for (final (i, id) in picks.indexed) id: i};
-  // Rotate through categories instead of showing a whole page of one model.
-  final counts = <String, int>{};
-  for (final p in list) {
-    if (rank.containsKey(p.id)) continue;
-    final round = counts.update(p.slug, (n) => n + 1, ifAbsent: () => 0);
-    rank[p.id] =
-        picks.length + round * Category.values.length + p.category.index;
-  }
-  list.sort((a, b) => rank[a.id]!.compareTo(rank[b.id]!));
-  return list;
-}
-
-extension on String {
-  bool containsAllTerms(List<String> terms) => terms.every(contains);
-}
-
 String capacityLabel(int value, AppLocalizations l) =>
     value == 1024 ? '1 ${l.tbUnit}' : '$value ${l.gbUnit}';
-
-enum CatalogFilter {
-  available,
-  top,
-  budget;
-
-  bool accepts(Product p) => switch (this) {
-    available => p.stock > 0,
-    top => p.rating >= 4,
-    budget => p.price <= 50000,
-  };
-}
 
 class QuickFilters extends StatelessWidget {
   const QuickFilters(this.active, this.onChange, {super.key});

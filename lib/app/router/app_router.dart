@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/errors/app_failure.dart';
 import '../../features/home/presentation/home_screen.dart';
 import '../../l10n/generated/app_localizations.dart';
+import '../di/account_dependencies.dart';
 import '../startup/startup_cubit.dart';
 
 abstract final class AppRouter {
@@ -23,7 +24,7 @@ class _StartupGate extends StatelessWidget {
         Starting() => const Scaffold(
           body: Center(child: CircularProgressIndicator()),
         ),
-        Ready() => const HomeScreen(),
+        Ready() => const AccountDependencies(child: HomeScreen()),
         StartupFailed(:final failure) => Scaffold(
           body: SafeArea(
             child: Center(
